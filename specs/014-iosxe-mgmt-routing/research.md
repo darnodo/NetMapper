@@ -1,0 +1,345 @@
+# Research: Cisco IOS-XE management and routing families
+
+Sources: the anonymised recordings of six Catalysts (one folder per device, with a `MANIFEST.json`
+giving each command's status), the existing packs, `internal/fact`, `packs/packs_test.go`, and
+`docs/how-to/write-a-pack.md`. No lab was used for this research. What only a device can show is
+marked "to confirm on the lab". Implementation step 1 settles it on the Cat9kv of `test/lab-iosxe`
+(17.15.1).
+
+Device aliases below are the ones in the recordings: `c9606r-01` (C9606R, 17.15.4), `c9500-01` and
+`c9500-02` (C9500-24Q, 17.6.2), `c9300lm-01` (C9300LM, 17.9.10), `dev-01` (C9200-24P, 17.9.3),
+`config-backup` (configuration only, 17.9.4).
+
+## R1. Two recordings hold fake keys in clear form
+
+**Finding**: `config-backup` has six `key 7 <hex>` lines in the AAA server output and one
+`username ... password 7 <value>` line in the username output. The other devices show
+`<redacted>` in the same places. The maintainer confirmed on 2026-11-28 that the values are fake.
+
+**Decision**: neither file is copied as it is. The values look real, and
+`TestNoSecretInRecordedOutput` fails on `key 7 [0-9A-F]{6,}` and `password 7 \S+`. The scan
+cannot tell a fake key from a real one, and it should not have to. The AAA server fixture for
+`config-backup` is built from the lines the recipe's filter keeps (R5), and that filter drops the
+`key` lines. No recipe reads the username output (spec FR-015).
+
+## R2. `c9500-01` running-configuration outputs are blank because no configuration was available
+
+**Finding**: on `c9500-01`, every `show running-config ...` output is a single blank line. The
+manifest calls them `empty`. But the device runs OSPF: `show ip protocols` gives
+`Routing Protocol is "ospf 100"` and `show ip ospf interface` has 181 lines, while
+`section ^router ospf` is blank. The recordings README confirms that a full configuration exists
+only for `c9500-02`.
+
+**Decision**: none of the `c9500-01` running-configuration outputs is copied. Copying them as
+`_empty` fixtures would teach the tests that a router running OSPF has no OSPF configuration. Its
+typed outputs (`show ip ospf interface`, `show ip ospf neighbor detail`, `show ntp associations`,
+`show hosts`, `show bgp all ...`) are kept as template-level fixtures (`.raw` and `.yml`). It is
+not a family-level fixture for a recipe with a configuration step.
+
+## R3. Which outputs are copied
+
+**Decision**: an output is copied when a recipe step reads it, or when it shows a status the spec
+asks for (`empty`, refused). Each device's `show version` is also copied as
+`<alias>_show_version.txt`, as evidence of model and release. `.txt` is not parsed by `TestPacks`.
+
+These are not copied:
+
+- outputs of commands no recipe runs (`show snmp community`, `show snmp group`, `show privilege`,
+  `show ip protocols`, `show ip vrf`, `show aaa servers`, `show tacacs`, `show ip http server
+  status` and the other `dev-01`-only show commands). An output with no step reading it is
+  untested data. `show snmp community` also prints the community names, which on a real device
+  are the secrets;
+- the files of R1 and R2.
+
+**Spec amendment needed**: FR-008 says "the recorded outputs of the six Catalysts MUST be copied".
+This becomes "every recorded output a recipe step reads, every output that shows a status the
+spec asks for, and each device's `show version`". The pack README lists what was left out and why.
+
+**Alternatives considered**: copying everything under `testdata/hw/raw/` with no test. Rejected:
+constitution V asks for outputs with the rows expected from them, and untested files only look
+like coverage.
+
+## R4. Where the recordings go, and how the facts test picks a release
+
+**Finding**: `TestFamiliesFromLab` reads only `*/testdata/lab/*.facts.yml`. It asks every pack for
+one release from `recordedOn` (`cisco_iosxe: 17.15.1`). The new recordings come from hardware on
+four releases.
+
+**Decision**:
+
+- the recordings go to `packs/cisco_iosxe/testdata/hw/`, next to the 013 C9300LM files, named
+  `<alias>_<template base>.raw` as today;
+- the test reads `*/testdata/*/*.facts.yml`;
+- a `.facts.yml` may carry `version: 17.6.2`. When it does, the test asks for that release; when
+  it does not, it falls back to `recordedOn`. So a recipe whose bound does not cover a recorded
+  release fails the test.
+
+This is a test-code change. It names no vendor or device, and it removes the one-release
+assumption rather than adding a pack-specific case (constitution V).
+
+**Alternatives considered**: one directory per release (`testdata/hw-17.6/`). Rejected: the
+release is a fact about the recording, so it belongs in the file next to the expected rows.
+
+## R5. IOS-XE has no sanitized configuration: each configuration step is filtered by line
+
+**Finding**: Arista reads `show running-config sanitized | include ...`. IOS-XE has no
+`sanitized`. `show running-config | section X` prints the whole block, including
+` key 7 ...` under `tacacs server` and `  password 7 ...` under `router bgp` neighbours.
+
+**Decision**: a configuration step uses `| include` with anchored patterns that match only lines
+that carry no secret. `| section` is never used. Patterns per family are in the
+[contract](contracts/cisco-iosxe-families.md). Rules:
+
+- no pattern may match a line that carries a community string, a key, a password or a hash on
+  IOS-XE: `snmp-server community`, `snmp-server host ... <community>`, `username`, ` key`,
+  `password`, `secret`, `authentication-key`, `message-digest-key`, `area-password`, `key-string`;
+- one `include` per command. Whether IOS-XE accepts two chained filters is not checked, and the
+  plan does not rely on it.
+
+**Fixtures**: when the recipe's filter is the recorded one (`aaa_methods`, `management_apis`,
+`management_servers`), the recording is copied as it is. When it is narrower (`aaa_servers`,
+`ospf_*`), the fixture is the recorded lines that the recipe's pattern matches, in the same order.
+The recorded `include` and `section` outputs were already rebuilt from a full configuration by the
+owner; this is the same operation with a narrower pattern. The pack README lists every rebuilt
+fixture (spec FR-013, SC-006). The Cat9kv lab records each new filter once (to confirm on the
+lab), so each form has been seen on a device (FR-011).
+
+## R6. `local_users`: no recipe
+
+Settled in the spec (clarification 2026-11-28, FR-015). Recorded here only because R5 confirms
+it: the account name and the hash are on one line, and no single-line filter keeps one without
+the other.
+
+## R7. `snmp`: SNMPv3 users only
+
+**Finding**: the v2c community string is the secret itself. It is printed by
+`snmp-server community`, by `snmp-server host <addr> <community>`, by `show snmp community`, and
+by `show snmp group`, where IOS-XE names a v2c group after its community. No command shows that a
+community exists without showing its string. `show snmp user` prints user, group,
+authentication and privacy protocols, and the engine ID. It prints no key.
+
+**Decision**: one step, `show snmp user`, version `=v3`. Values: `SHA`→`sha`, `MD5`→`md5`,
+`SHA-256`→`sha256` (and so on), `AES128`→`aes`, `AES192`, `AES256`, `DES`, `3DES`, `None`→empty.
+Recorded with rows on 17.9.3 and 17.9.10, and empty on 17.6.2 and 17.15.4.
+
+**Consequence, to state in the pack README**: on IOS-XE, `snmp` `empty` means "no SNMPv3 user". A
+Catalyst with v2c communities only is `empty`. `management_apis` has no `snmp` row on IOS-XE for
+the same reason (R9).
+
+**Spec amendment needed**: add this consequence to the edge cases and to FR-009.
+
+**Alternatives considered**: `show running-config | count ^snmp-server community` to say that
+communities exist. Rejected for now: the row needs access and ACL, which a count cannot give, and
+a row with only `version: v2c` says less than the gap note does.
+
+## R8. `aaa_servers`: modern server blocks, with a check for legacy host lines
+
+**Finding**: the recordings use `aaa group server` with `server name` members, and named
+`tacacs server` / `radius server` blocks with ` address ipv4 ...` and ` key 7 ...`. The legacy form
+`tacacs-server host <addr> key 7 <key>` carries the key on the same line, so it cannot be read.
+If it were silently skipped, a device that uses it would be reported `empty`, which an auditor
+reads as "no AAA server".
+
+**Decision**: two steps.
+
+1. `show running-config | include ^aaa group server|^ server name|^ ip vrf forwarding|^tacacs server|^radius server|^ address ipv|^ port`.
+   The template keeps the context: ` address` and ` port` lines belong to the last `tacacs server`
+   or `radius server` header. A line in any other place is an error, so the family is
+   `parse_failed`, never wrong. Group membership comes from `server name` under `aaa group server
+   tacacs+|radius <name>`. The group's VRF comes from ` ip vrf forwarding`, `default` otherwise.
+   A server's address and port come from its block: `auth-port` for RADIUS, ` port` or 49 for
+   TACACS+.
+2. `show running-config | count ^(tacacs|radius)-server host`. A count of 0 is `empty_lines`. Any
+   other count is an error, so a device with legacy host lines is `parse_failed`, and the raw
+   output says why. The output form (`Number of lines which match regexp = N`) is to confirm on
+   the lab.
+
+`merge_on: [protocol, address, port, vrf]`, as on Arista. A server in two groups keeps the first,
+as on Arista.
+
+## R9. `management_apis`: from the configuration, with two schema values missing
+
+**Finding**: the recorded command `show running-config | include ^ip http|^netconf-yang|^restconf|^ip ssh|^line vty|transport input`
+is the only one recorded on every release. It prints no secret. The `management_apis` schema
+enum is `gnmi, eapi, netconf, ssh, telnet, snmp`. IOS-XE serves HTTP and HTTPS (`ip http server`,
+`ip http secure-server`, on `c9300lm-01` and `dev-01`) and RESTCONF (`restconf`). These are
+exactly the cleartext and API services an audit looks for (Arista issue #25), and they have no
+enum value.
+
+**Decision**:
+
+- `ssh`: one row per `line vty` block; `enabled: yes` when `transport input` lists `ssh` or
+  `all`, `no` otherwise;
+- `telnet`: the same rule with `telnet` or `all`. Rows from several vty blocks merge on `api`, and
+  `yes` wins, since one open block is enough to log in;
+- `netconf`: `netconf-yang` line → `enabled: yes`, `transport: ssh`, `port: 830`;
+- an API with no line has no row. The configuration shows what is set, and IOS-XE defaults
+  differ by release.
+
+**Spec amendment needed (recommended)**: add `http` and `restconf` to the `management_apis` `api`
+enum, in `internal/fact` and in the fact-families contract. This is a vendor-neutral word and the
+only Go change of this family. Then:
+
+- `http`: `ip http server` → `transport: http, enabled: yes`; `ip http secure-server` →
+  `transport: https, enabled: yes`; `no ip http ...` → `enabled: no`;
+- `restconf`: `restconf` → `enabled: yes, transport: https`.
+
+To get the `no ip http` lines, the filter adds `|^no ip http`. That changes the recorded command,
+so these fixtures become rebuilt (R5). Whether IOS-XE prints `no ip http server` when it is
+disabled is to confirm on the lab.
+
+Without the amendment, HTTP, HTTPS and RESTCONF are a known gap in the pack README, and the spec
+acceptance scenario US1-4 drops them.
+
+**`snmp` row**: none on IOS-XE (R7).
+
+## R10. `management_servers`: one configuration step
+
+**Decision**: the recorded command
+`show running-config | include ^ntp server|^logging host|^ip name-server|^logging`, copied as it
+is. The template reads `ntp server [vrf X] <addr>`, `logging host <addr> [vrf X] [transport udp port N]`
+and `ip name-server [vrf X] <addr>...`, and skips every other `logging` line. `vrf` defaults to
+`default`. The port is left absent unless printed, as on Arista.
+
+`show ntp associations` does not print the VRF, and `show hosts` prints the resolver, not where
+it is configured. Neither is used. DNS servers are not configured on any recorded device, so the
+`dns` rows are shown only by a mock output (FR-011, to confirm on the lab).
+
+No secret: `ntp server X key N` prints a key number, not the key; `ntp authentication-key` does
+not match `^ntp server`.
+
+## R11. `aaa_methods`: one configuration step
+
+**Decision**: the recorded `show running-config | include ^aaa`, copied as it is. It prints no
+secret. One row per `aaa authentication|authorization|accounting <service> [<level>] <list> [start-stop|stop-only] <methods>`
+line:
+
+- `level` only for `commands N`, as printed;
+- `record` only for accounting;
+- `methods` split on spaces, with `group X` kept as one item (`group AUTH`, `local`,
+  `if-authenticated`), as Arista's rows show them;
+- other `aaa` lines (`aaa new-model`, `aaa session-id`, `aaa accounting update`,
+  `aaa group server`) are skipped.
+
+`show aaa method-lists` is recorded on `dev-01` only (17.9.3). Using it would limit the claim to
+one release.
+
+## R12. `bgp_peers`: AS numbers are in asdot notation
+
+**Finding**: `c9606r-01` prints `local AS number 64512.1` and `remote AS 64512.2`. The recordings
+README says the notation is kept from the device. `peer_as` and `local_as` are `Int` fields, so
+`64512.1` fails schema validation and the family is `parse_failed` on every device that uses
+asdot.
+
+**Decision (Go change)**: a field rule `ASN` in `internal/fact`, applied by the parser to
+`peer_as` and `local_as`. It converts asdot `X.Y` to asplain `X*65536+Y` (RFC 5396) and accepts a
+plain integer as it is. It is vendor-neutral, like `DottedID` for OSPF areas. One unit test in
+`internal/fact` or `internal/parse` with inputs on both sides of 65535.
+
+**Spec amendment needed**: FR-001 says the projector, the API and the transports need no change.
+That still holds; this is a parser rule, and the spec should say it explicitly.
+
+## R13. `bgp_peers`: commands and statuses
+
+**Decision**: two steps, no configuration step, because the BGP block holds `password 7` lines:
+
+1. `show bgp all summary`: per address family, `BGP router identifier <id>, local AS number <as>`,
+   then the neighbour table (address, AS, state or prefix count). A prefix count means
+   `established`;
+2. `show bgp all neighbors`: per neighbour, address, remote AS, `internal|external link`,
+   `BGP state = X`, `Administratively shut down`, `Member of peer-group X`, `Description: X`,
+   `remote router ID`, and the address families under `For address family:` (configured) and
+   `Neighbor capabilities` (negotiated).
+
+Rows merge on `[vrf, peer_address]`. A neighbour appears once per address family; the address
+families are collected as a set.
+
+Statuses:
+
+- `% BGP not active` (both C9500 on 17.6.2) is `empty_lines`, so the family is `empty`;
+- `% Invalid input detected` (refused on the C9200 17.9.3 and on the C9300LM 17.9.10) is
+  `parse_failed`, as in 013.
+
+**Finding**: the refusal is not specific to the C9200. The C9300LM on 17.9.10 refuses
+`show bgp all neighbors` too. The spec edge case "BGP on a platform without it" should name both.
+
+VRF neighbours (`vrf X` after the address) are not in any recording, so they are not claimed. A
+template that meets one raises an error, and the family is `parse_failed`.
+
+## R14. OSPF: instance, VRF and area type
+
+**Finding**: `show ip ospf interface` gives per interface the area, `Process ID`, `Router ID`,
+`Network Type`, `Cost`, `State`, DR and BDR, passive (`No Hellos (Passive interface)`) and the
+authentication line when set. It does not give the VRF or the area type. `show ip ospf` gives
+both, but it is recorded on 17.6.2 only (`c9500-02`, and empty on `dev-01`). `exec prompt
+timestamp` lines (`Load for five secs`, `Time source is`) appear in the C9300LM outputs; 013's
+templates already skip them.
+
+**Decision**:
+
+- `ospf_interfaces`: `show ip ospf interface` plus
+  `show running-config | include ^router ospf|^ area [0-9.]+ (stub|nssa)`.
+  `router ospf <pid> [vrf <name>]` gives the VRF of each instance, and `area N stub|nssa` gives
+  the area type; an area with no such line is `normal`. Merged on `instance` and `area`.
+  `auth_type` is `unknown` (the schema's `Missing` value) when nothing is printed: IOS-XE prints
+  nothing for "no authentication", and the pack does not turn "not printed" into "none";
+- `ospf_neighbours`: `show ip ospf neighbor detail` (neighbour router ID, address, interface,
+  area, state) merged on `interface` with `show ip ospf interface` (instance, router ID), plus the
+  same configuration step for the VRF;
+- the pattern does not match `area-password`, `virtual-link ... authentication-key` or
+  `message-digest-key` lines (R5).
+
+Fixtures: `c9606r-01` (17.15.4) and `c9500-02` (17.6.2) with rows; `c9300lm-01` (17.9.10) empty.
+`c9500-01` and `dev-01` are template-level only (R2; `dev-01` has no configuration output for
+OSPF).
+
+## R15. Release claims (spec FR-002)
+
+**Decision**: a recipe claims the lowest release on which every one of its steps has a typed or
+rebuilt output, rows or not. An `empty`, `not active` or refused output counts, because it is what
+the device prints there. Outputs excluded by R1 and R2 do not count.
+
+| Family | Lowest release | Releases with rows | Claim |
+| ------ | -------------- | ------------------ | ----- |
+| snmp | 17.6.2 (empty) | 17.9.3, 17.9.10 | `>=17.6` |
+| aaa_servers | 17.6.2 | 17.6.2, 17.9.3, 17.9.10, 17.15.4 | `>=17.6` |
+| aaa_methods | 17.6.2 | 17.6.2, 17.9.3, 17.9.10, 17.15.4 | `>=17.6` |
+| management_apis | 17.6.2 | 17.6.2, 17.9.3, 17.9.10, 17.15.4 | `>=17.6` |
+| management_servers | 17.6.2 | 17.6.2, 17.9.3, 17.9.10, 17.15.4 | `>=17.6` |
+| bgp_peers | 17.6.2 (not active) | 17.15.4 | `>=17.6` |
+| ospf_interfaces | 17.6.2 | 17.6.2, 17.15.4 | `>=17.6` |
+| ospf_neighbours | 17.6.2 | 17.6.2, 17.15.4 | `>=17.6` |
+
+The `aaa_servers` count step and the `management_apis` `no ip http` pattern are recorded on the lab
+(17.15.1) before their fixtures are rebuilt for the other releases (R5). The 013 recipes keep
+`>=17.9`; moving them is out of scope.
+
+BGP rows are seen on 17.15.4 only. The claim from 17.6 rests on the "not active" output and on
+IOS-XE's BGP output being stable. The pack README says so.
+
+## R16. A read-only privilege 15 account on IOS-XE
+
+**Finding**: spec FR-006 asks for privilege 15 with no access to configuration mode. IOS-XE
+privilege 15 can always run `configure terminal`. Two ways to remove it are known; neither is
+checked yet:
+
+- a CLI view: `parser view netmapper-ro` with `commands exec include all show`, and the account
+  attached with `username netmapper view netmapper-ro`. To confirm on the lab: whether
+  `show running-config` inside a view prints the lines the recipes need, since IOS-XE filters
+  `show running-config` by what the user may configure;
+- privilege 15 with `aaa authorization config-commands` and command authorization that refuses
+  `configure`. This needs a TACACS+ server.
+
+**Decision**: implementation step 1 tries the CLI view on `cat1` and records every new command
+through it. If the view prints the needed lines, it is the account in the deploy guide and in
+`test/lab-iosxe/cat1.cfg`. If it does not, the work stops and the choice goes back to the
+maintainer. The plan does not pick the AAA option silently, because it needs a server the lab
+does not have.
+
+## R17. Privilege and the 013 families
+
+**Decision**: the 013 families run unchanged at privilege 15. `TestFamiliesFromLab` keeps its
+`cat1` fixtures, which were recorded at privilege 1. The commands are the same, and at a higher
+level they only gain access, so nothing is re-recorded. `cat1_show_running_config_refused.txt` stays as
+the record of 013. A new refused fixture is not needed: the C9200 and C9300LM BGP refusals are
+real ones.
