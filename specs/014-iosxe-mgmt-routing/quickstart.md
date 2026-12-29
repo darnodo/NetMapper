@@ -22,9 +22,10 @@ Expected: everything passes, nothing skipped, and in particular:
 | ---- | ------ |
 | `packs` `TestPacks` | every new `testdata/hw` recording parses with its template and matches its `.yml` when there is one; `_empty` ones give no row |
 | `packs` `TestFamiliesFromLab` (now over `testdata/*`) | each `<alias>_<family>.facts.yml` gives its `status` and `rows` at its `version`: rows on 17.6.2 and 17.15.4, `empty` on the devices with nothing, `parse_failed` for the refused BGP commands |
-| `packs` `TestNoSecretInRecordedOutput` | no recording holds a type 7 key, a password or a hash; in particular none of the fake `config-backup` keys (research R1) |
+| `packs` `TestNoSecretInRecordedOutput` | no `.raw`, `.txt` or `.facts.yml` holds a community string, a key, a password or a hash (types 1, 5 to 9); in particular none of the fake `config-backup` keys (research R1) |
 | `internal/fact` or `internal/parse` ASN test | `64512.1` gives 4227858433, `65000` stays 65000, `1.65536` is refused (research R12) |
-| `packs` legacy AAA test | a count other than 0 on the legacy host step gives `parse_failed` (research R8) |
+| `packs` `TestFamiliesFromLab`, legacy AAA fixture | a count other than 0 on the legacy host step gives `parse_failed` (research R8) |
+| `internal/pack`, `internal/parse` join key tests | a `_name` key links two steps, is absent from the rows, and is refused below `pack_schema: 4` (research R18) |
 
 Secret check by hand: every command of the new recipes, run against every pattern of R5's list,
 matches none of them.
@@ -93,7 +94,9 @@ Logged in as `netmapper`:
 
 ### 2c. Command forms (research R5, R7 to R14)
 
-Each output is saved as `packs/cisco_iosxe/testdata/lab/cat1_<template base>.raw`, then grepped
+Each output is saved as `packs/cisco_iosxe/testdata/lab/cat1_<template base>.raw`, with `_empty`
+before `.raw` when it gives no row, once per template that reads it (contract). The count of 1 is
+saved as `cat1legacy_show_running_config_count_server_host_rejected_empty.raw`. Then each is grepped
 for `nm-lab-secret-`. Any hit means the pattern is wrong.
 
 | Family | Command | Look for |

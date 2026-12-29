@@ -2,12 +2,26 @@
 
 What `packs/cisco_iosxe` adds in this feature: one recipe per family, its commands, and how
 output maps to the existing row shape (`internal/fact`, fact-families contract of features 007,
-010 and 011). Field names and enums are those of the schema; this contract adds no field except
-the two `api` values of R9 and the `ASN` rule of R12, both pending approval.
+010 and 011). Field names and enums are those of the schema; this contract adds no stored field,
+only the two `api` values of R9, the `ASN` rule of R12 and the temporary join key of R18.
 
 Every recipe: `transport: ssh`, `versions: '>=17.6'` (research R15). Every command starts with
 the `show` prefix (the pack's `read_only`). No `| section`, one `| include` or `| count` per command, no
 pattern matching a secret-bearing line (R5).
+
+Rules of the parser that every recipe follows:
+
+- **No row is not `empty`.** A step whose output is not blank and gives no row is `parse_failed`.
+  Each step's `empty_lines` therefore match every line its command can return that gives that step
+  no row (for example `^aaa new-model$`, `^logging buffered`, `^line vty`, timestamp lines), so such
+  an output is skipped. An unknown wording matches none of them and still fails.
+- **The first value wins.** Merge and join never overwrite a value already set. A step whose value
+  must win runs first; a step giving a fallback value runs after.
+- **A command may be repeated** across steps with different templates. Each template has its own
+  recording (`<alias>_<template base>.raw`), so the files are copies of one output.
+
+The steps below are the data each recipe needs. Where one template cannot produce it in one pass,
+the recipe repeats the command; the template names then differ by suffix.
 
 ## snmp
 
@@ -22,15 +36,26 @@ No v2c row (R7).
 
 ## aaa_servers
 
-| Step | Command | Template |
-| ---- | ------- | -------- |
-| 1 | `show running-config \| include ^aaa group server\|^ server name\|^ ip vrf forwarding\|^tacacs server\|^radius server\|^ address ipv\|^ port` | `show_running_config_include_aaa_servers.textfsm` |
-| 2 | `show running-config \| count ^(tacacs\|radius)-server host` | `show_running_config_count_server_host.textfsm` |
+Steps 1 to 4 send the same command, written `<servers>` here:
+`show running-config \| include ^aaa group server\|^ server name\|^ ip vrf forwarding\|^tacacs server\|^radius server\|^ address ipv\|^ port`
 
-Map: `protocol` (`tacacs+`→`tacacs`, `radius`), `address`, `port` (RADIUS `auth-port`; TACACS+
-` port` or default 49), `vrf` (group's ` ip vrf forwarding`, default `default`), `group`.
-`merge_on: [protocol, address, port, vrf]`. Step 2: a count of 0 is `empty_lines`, any other
-count is an error (R8).
+| Step | Command | Template | Gives | Linked by |
+| ---- | ------- | -------- | ----- | --------- |
+| 1 | `<servers>` | `show_running_config_include_aaa_servers.textfsm` | one row per server block: `protocol`, `address`, `port` when printed, `_server` (block name) | creates rows |
+| 2 | `<servers>` | `show_running_config_include_aaa_tacacs_port.textfsm` | `port: =49` for each TACACS+ block | `join_on: [protocol, _server]` |
+| 3 | `<servers>` | `show_running_config_include_aaa_group_members.textfsm` | `group` for each `server name` | `join_on: [protocol, _server]` |
+| 4 | `<servers>` | `show_running_config_include_aaa_group_vrf.textfsm` | `vrf` for each group with ` ip vrf forwarding` | `join_on: [protocol, group]` |
+| 5 | `show running-config \| count ^(tacacs\|radius)-server host` | `show_running_config_count_server_host.textfsm` | nothing when 0 | creates rows |
+
+Map: `protocol` (`tacacs+`→`tacacs`, `radius`), `port` (RADIUS `auth-port`; TACACS+ ` port`, else
+49 from step 2). `merge_on: [protocol, address, port]`, `unmatched: ignore` on steps 2 to 4,
+`defaults: { vrf: default }`. `vrf` is not in `merge_on`: a default there would be set before step 4.
+`_server` is the temporary key of R18 and is not stored.
+
+Step 5: a count of 0 is `empty_lines`; any other count makes the template raise an error (R8).
+
+Known gaps, for the pack README: a server in two groups keeps the first group and that group's VRF;
+two blocks with the same protocol, address and port give one row, with the first block's groups.
 
 ## aaa_methods
 
@@ -57,11 +82,13 @@ Rows (R9):
 | ssh | each `line vty` block's `transport input` | `yes` when `ssh` or `all` | | |
 | telnet | the same | `yes` when `telnet` or `all` | | |
 | netconf | `netconf-yang` | `yes` | `ssh` | 830 |
-| http (if approved) | `ip http server` / `ip http secure-server` / `no ip http ...` | `yes` / `no` | `http` / `https` | as printed (`ip http port`, `ip http secure-port`) |
-| restconf (if approved) | `restconf` | `yes` | `https` | |
+| http | `ip http server` / `ip http secure-server` / `no ip http ...` | `yes` / `no` | `http` / `https` | as printed (`ip http port`, `ip http secure-port`) |
+| restconf | `restconf` | `yes` | `https` | |
 
-`merge_on: [api, transport]`, with `yes` winning over `no` across vty blocks. An API with no line
-has no row. `vrfs` is left absent: the configuration does not bind these services to a VRF in any
+`merge_on: [api, transport]`. `yes` must win over `no` across vty blocks, and the parser keeps the
+first value: the steps giving `yes` rows for `ssh` and `telnet` run before the steps giving `no`
+rows. Only a `transport input` under `line vty` is read; one under `line con` or `line aux` gives no
+row. A fixture has a closed vty block before an open one. An API with no line has no row. `vrfs` is left absent: the configuration does not bind these services to a VRF in any
 recording.
 
 ## management_servers
@@ -94,17 +121,23 @@ it is `parse_failed`.
 
 ## ospf_interfaces
 
-| Step | Command | Template |
-| ---- | ------- | -------- |
-| 1 | `show ip ospf interface` | `show_ip_ospf_interface.textfsm` |
-| 2 | `show running-config \| include ^router ospf\|^ area [0-9.]+ (stub\|nssa)` | `show_running_config_include_router_ospf.textfsm` |
+Steps 2 and 3 send the same command, written `<router ospf>` here:
+`show running-config \| include ^router ospf\|^ area [0-9.]+ (stub\|nssa)`
+
+| Step | Command | Template | Linked by |
+| ---- | ------- | -------- | --------- |
+| 1 | `show ip ospf interface` | `show_ip_ospf_interface.textfsm` | creates rows |
+| 2 | `<router ospf>` | `show_running_config_include_router_ospf.textfsm` (`vrf` per instance) | `join_on: [instance]` |
+| 3 | `<router ospf>` | `show_running_config_include_router_ospf_area.textfsm` (`area_type` per area) | `join_on: [instance, area]` |
+
+`merge_on: [interface]`, `unmatched: ignore` on steps 2 and 3,
+`defaults: { vrf: default, area_type: normal, passive: 'no' }`.
 
 Map (R14): `instance` (`Process ID`), `router_id`, `interface`, `area`, `network_type`
 (`BROADCAST`→`broadcast`, `POINT_TO_POINT`→`point_to_point`, `LOOPBACK`→`loopback`, ...),
 `cost`, `passive` (`No Hellos (Passive interface)`→`yes`, default `no`), `state` (`DR`→`dr`,
 `BDR`→`bdr`, `DROTHER`→`drother`, `POINT_TO_POINT`, `LOOPBACK`, `WAITING`, `DOWN`), `dr_router_id`,
-`bdr_router_id`, `auth_type` (only when printed). From step 2: `vrf` per instance (default
-`default`) and `area_type` per area (default `normal`), merged on `instance` and `area`.
+`bdr_router_id`, `auth_type` (only when printed).
 
 ## ospf_neighbours
 
@@ -113,6 +146,9 @@ Map (R14): `instance` (`Process ID`), `router_id`, `interface`, `area`, `network
 | 1 | `show ip ospf neighbor detail` | `show_ip_ospf_neighbor_detail.textfsm` |
 | 2 | `show ip ospf interface` | `show_ip_ospf_interface.textfsm` |
 | 3 | `show running-config \| include ^router ospf\|^ area [0-9.]+ (stub\|nssa)` | `show_running_config_include_router_ospf.textfsm` |
+
+`merge_on: [interface, neighbour_router_id]`; step 2 `join_on: [interface]`, step 3
+`join_on: [instance]`, both `unmatched: ignore`; `defaults: { vrf: default }`.
 
 Map: `neighbour_router_id` (`Neighbor X`), `neighbour_address` (`interface address`), `interface`
 and `area` (`In the area N via interface X`), `state` (`FULL`→`full`, `2WAY`→`2way`, ...). Step 2
@@ -130,6 +166,7 @@ No recipe. `unsupported` with `no_recipe` (spec FR-015).
 - Known gaps: no v2c communities, `snmp` `empty` means no v3 user, no `snmp` API row (R7); no
   `local_users` (FR-015); legacy `tacacs-server host` lines give `parse_failed` (R8); BGP VRF
   neighbours not recorded (R13); BGP rows recorded on 17.15.4 only (R15); the C9200 and C9300LM
-  refuse `show bgp all` (R13); `http` and `restconf` if the amendment is not approved (R9).
+  refuse `show bgp all` (R13); the two `aaa_servers` gaps above.
+- The outputs written, not recorded: the legacy-host counts and the C9200 OSPF configuration (R15).
 - The account: privilege 15 in a read-only CLI view (R16), replacing "every command runs at
   privilege 1".

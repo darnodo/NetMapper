@@ -31,6 +31,11 @@ command."
 - Q: Which amendments from plan research are accepted? → A: All six (plan.md, "Spec amendments"): copy only what a recipe reads (FR-008); a vendor-neutral asdot rule in the parser (FR-001); `http` and `restconf` added to `management_apis` (FR-001, US1-4); `snmp` `empty` means no SNMPv3 user (FR-009); the C9300LM refuses BGP too (edge cases); legacy AAA host lines give `parse_failed` (edge cases).
 - Q: When does implementation start? → A: Only after every new command form is checked on the `test/lab-iosxe` Cat9kv (plan step 1, research R16), which the maintainer deploys.
 
+### Session 2026-12-29
+
+- Q: A server group names its servers, but each address is in a separate block. How is `aaa_servers` linked? → A: With a temporary join key, a vendor-neutral addition to the pack format: it links the rows of two steps and is dropped before the rows are stored (FR-001).
+- Q: The C9200 has no recorded output of the OSPF configuration filter. How is FR-007 tested? → A: A blank output is written in the expected shape and listed in the pack README as written, not recorded (FR-008).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Management facts of a Catalyst (Priority: P1)
@@ -146,8 +151,10 @@ gap noted in feature 013.
   `parse_failed`, not `empty`, and its raw output says why.
 - **SNMPv2c only**: the community string is the secret, so v2c is never listed. A Catalyst with
   communities and no SNMPv3 user is `snmp` `empty`, and `empty` on IOS-XE means "no SNMPv3 user".
-- **A release with no recording**: a release between recorded ones, or above the highest, is not
-  claimed. The family is `unsupported` with `no_matching_version`, not wrong rows.
+- **A release with no recording**: a release below the lowest recorded one (17.6) is not claimed.
+  The family is `unsupported` with `no_matching_version`, not wrong rows. A release between recorded
+  ones, or above the highest, is covered by `>=17.6`; an output form the recipe does not know there
+  is `parse_failed`.
 - **Output rebuilt from a full configuration**: some `include` and `section` outputs were not typed
   on a device. They are tested like any other output, and the pack says which they are.
 - **Long outputs**: `show bgp all neighbors` is about 1500 lines on the recorded C9606R, with each
@@ -166,9 +173,10 @@ gap noted in feature 013.
 - **FR-001**: The pack MUST provide a recipe for each of `snmp`, `aaa_servers`, `aaa_methods`,
   `management_apis`, `management_servers`, `bgp_peers`, `ospf_interfaces` and
   `ospf_neighbours`, with the row shape of the fact-family contract that Arista already follows.
-  The projector, the API and the transports MUST need no change. Two vendor-neutral schema
-  changes are allowed: the parser converts an AS number in asdot form (`X.Y`) to its integer form,
-  and `management_apis` accepts the `http` and `restconf` services.
+  The projector, the API and the transports MUST need no change. Three vendor-neutral changes are
+  allowed: the parser converts an AS number in asdot form (`X.Y`) to its integer form,
+  `management_apis` accepts the `http` and `restconf` services, and the pack format gains a
+  temporary join key, which links the rows of two steps and is never stored or returned.
 - **FR-002**: Each recipe MUST claim IOS-XE `>=17.6`, and MUST NOT claim a release the family has
   no recorded output for. Where a family was recorded on some releases only, the claim starts at
   the lowest of them.
@@ -193,7 +201,10 @@ gap noted in feature 013.
 - **FR-008**: The recorded outputs a recipe step reads, the outputs that show a required status
   (`empty`, refused), and each device's `show version` MUST be copied into the pack as pack data,
   with the rows expected from each, and committed with it. Outputs of commands no recipe runs, and
-  the unusable recordings of the edge cases, are left out, and the pack README lists them. Tests MUST run without a lab and
+  the unusable recordings of the edge cases, are left out, and the pack README lists them. Two outputs
+  no device recorded MAY be written in the shape seen on the lab: the legacy AAA host-line count, and
+  the blank OSPF configuration output of the C9200. The pack README lists each as written, not
+  recorded. Tests MUST run without a lab and
   without the original folder. The pack MUST NOT keep a reference to the folder it was copied from.
 - **FR-009**: No secret MUST be stored, returned or committed: no SNMP community string, no AAA or
   NTP key, no password or hash. A row keeps only what Arista keeps (version, access and ACL of a

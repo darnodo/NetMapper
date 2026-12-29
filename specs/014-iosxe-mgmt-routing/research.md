@@ -154,8 +154,10 @@ reads as "no AAA server".
    output says why. The output form (`Number of lines which match regexp = N`) is to confirm on
    the lab.
 
-`merge_on: [protocol, address, port, vrf]`, as on Arista. A server in two groups keeps the first,
-as on Arista.
+Revised 2026-12-29: step 1 is split in four steps over the same command, linked by the temporary
+key of R18, because a group names its servers and the address is in another block. `merge_on` is
+`[protocol, address, port]`; `vrf` is joined from the group and defaults afterwards. A server in two
+groups keeps the first, as on Arista. See the [contract](contracts/cisco-iosxe-families.md).
 
 ## R9. `management_apis`: from the configuration, with two schema values missing
 
@@ -171,7 +173,8 @@ enum value.
 - `ssh`: one row per `line vty` block; `enabled: yes` when `transport input` lists `ssh` or
   `all`, `no` otherwise;
 - `telnet`: the same rule with `telnet` or `all`. Rows from several vty blocks merge on `api`, and
-  `yes` wins, since one open block is enough to log in;
+  `yes` wins, since one open block is enough to log in. The parser keeps the first value, so the
+  steps giving `yes` run first (contract);
 - `netconf`: `netconf-yang` line → `enabled: yes`, `transport: ssh`, `port: 830`;
 - an API with no line has no row. The configuration shows what is set, and IOS-XE defaults
   differ by release.
@@ -280,7 +283,8 @@ templates already skip them.
 - `ospf_interfaces`: `show ip ospf interface` plus
   `show running-config | include ^router ospf|^ area [0-9.]+ (stub|nssa)`.
   `router ospf <pid> [vrf <name>]` gives the VRF of each instance, and `area N stub|nssa` gives
-  the area type; an area with no such line is `normal`. Merged on `instance` and `area`.
+  the area type; an area with no such line is `normal`. VRF is joined on `instance` and area type
+  on `instance` and `area`, in two steps, since a step has one join key;
   `auth_type` is `unknown` (the schema's `Missing` value) when nothing is printed: IOS-XE prints
   nothing for "no authentication", and the pack does not turn "not printed" into "none";
 - `ospf_neighbours`: `show ip ospf neighbor detail` (neighbour router ID, address, interface,
@@ -290,8 +294,8 @@ templates already skip them.
   `message-digest-key` lines (R5).
 
 Fixtures: `c9606r-01` (17.15.4) and `c9500-02` (17.6.2) with rows; `c9300lm-01` (17.9.10) empty.
-`c9500-01` and `dev-01` are template-level only (R2; `dev-01` has no configuration output for
-OSPF).
+`c9500-01` is template-level only (R2). `dev-01` has no configuration output for OSPF: a blank one
+is written for it, so its OSPF families are tested as `empty` (FR-007, FR-008, decided 2026-12-29).
 
 ## R15. Release claims (spec FR-002)
 
@@ -311,7 +315,10 @@ the device prints there. Outputs excluded by R1 and R2 do not count.
 | ospf_neighbours | 17.6.2 | 17.6.2, 17.15.4 | `>=17.6` |
 
 The `aaa_servers` count step and the `management_apis` `no ip http` pattern are recorded on the lab
-(17.15.1) before their fixtures are rebuilt for the other releases (R5). The 013 recipes keep
+(17.15.1) before their fixtures are rebuilt for the other releases (R5). No hardware recorded the
+count: for each device with an `aaa_servers` fixture it is written with 0, in the lab's shape, only
+if the device's recorded AAA output shows no legacy host line. It is listed as written, and no
+release claim rests on it. The 013 recipes keep
 `>=17.9`; moving them is out of scope.
 
 BGP rows are seen on 17.15.4 only. The claim from 17.6 rests on the "not active" output and on
@@ -335,6 +342,22 @@ through it. If the view prints the needed lines, it is the account in the deploy
 `test/lab-iosxe/cat1.cfg`. If it does not, the work stops and the choice goes back to the
 maintainer. The plan does not pick the AAA option silently, because it needs a server the lab
 does not have.
+
+## R18. A temporary join key in the pack format
+
+**Finding**: `join_on` accepts only fields of the family (`internal/pack/registry.go`). `aaa_servers`
+has no server name, which is the only thing linking `server name X` under a group to the block that
+holds the address.
+
+**Decision** (2026-12-29): in `pack_schema: 4`, a step map target starting with `_` is a temporary
+key. It may be used in `join_on`; the parser removes it from every row before the schema rules and
+validation, so it is never stored or returned. The loader refuses it in an older format, in
+`merge_on` and `defaults`, and in a `join_on` when no earlier row-creating step maps it. It is
+vendor-neutral.
+
+**Alternative considered**: no `aaa_servers` recipe. Rejected by the maintainer.
+
+**Cost**: the same command is sent once per step that reads it.
 
 ## R17. Privilege and the 013 families
 
