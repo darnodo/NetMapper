@@ -20,7 +20,7 @@ All are vendor-neutral and approved (see [plan](plan.md), spec amendments).
 | Recipe | `packs/cisco_iosxe/recipes/<family>.yaml`, one implementation | `versions: '>=17.6'`; commands start with the `show` prefix; filters as in the [contract](contracts/cisco-iosxe-families.md) |
 | Template | `packs/cisco_iosxe/templates/<command>.textfsm` | skips `exec prompt timestamp` lines; an unknown line is an error |
 | Recording | `packs/cisco_iosxe/testdata/hw/<alias>_<template base>.raw` | anonymised; named `_empty` when it gives no row; `_invalid_empty` when refused; `_rejected_empty` when the template must raise on it |
-| Written output | the same, for an output no device recorded | legacy-host count, C9200 OSPF configuration; listed in the pack README (spec FR-008) |
+| Written output | the same, for an output no device recorded | legacy-host count, C9200 OSPF configuration, and any case the lab cannot produce; listed in the pack README (spec FR-008) |
 | Rebuilt recording | the same, made by applying the recipe's filter to recorded configuration lines | listed in the pack README (spec FR-013) |
 | Expected rows | `<alias>_<family>.facts.yml` next to the recordings, with `version:`, `status:` and `rows:` | `version` picks the implementation (research R4) |
 | Template sample | `<name>.raw` + `<name>.yml` (`parsed_sample`) | for outputs with no complete family set, such as `c9500-01` |
@@ -32,6 +32,6 @@ All are vendor-neutral and approved (see [plan](plan.md), spec amendments).
 | --------- | ------ |
 | Lines the template reads | `collected` |
 | Blank output, `% BGP not active`, count 0 | `empty` |
-| `% Invalid input detected`, an unknown line, legacy AAA host lines | `parse_failed` |
+| `% Invalid input detected`, an unknown line, legacy AAA host or `server-private` lines | `parse_failed` |
 | Release below 17.6 | `unsupported`, `no_matching_version` |
 | `local_users` | `unsupported`, `no_recipe` |

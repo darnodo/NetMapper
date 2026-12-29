@@ -37,7 +37,7 @@ No v2c row (R7).
 ## aaa_servers
 
 Steps 1 to 4 send the same command, written `<servers>` here:
-`show running-config \| include ^aaa group server\|^ server name\|^ ip vrf forwarding\|^tacacs server\|^radius server\|^ address ipv\|^ port`
+`show running-config \| include ^aaa group server\|^ server name\|^ ip vrf forwarding\|^tacacs server\|^radius server\|^ address ipv\|^ port\|^interface \|^!`
 
 | Step | Command | Template | Gives | Linked by |
 | ---- | ------- | -------- | ----- | --------- |
@@ -45,14 +45,19 @@ Steps 1 to 4 send the same command, written `<servers>` here:
 | 2 | `<servers>` | `show_running_config_include_aaa_tacacs_port.textfsm` | `port: =49` for each TACACS+ block | `join_on: [protocol, _server]` |
 | 3 | `<servers>` | `show_running_config_include_aaa_group_members.textfsm` | `group` for each `server name` | `join_on: [protocol, _server]` |
 | 4 | `<servers>` | `show_running_config_include_aaa_group_vrf.textfsm` | `vrf` for each group with ` ip vrf forwarding` | `join_on: [protocol, group]` |
-| 5 | `show running-config \| count ^(tacacs\|radius)-server host` | `show_running_config_count_server_host.textfsm` | nothing when 0 | creates rows |
+| 5 | `show running-config \| count ^(tacacs\|radius)-server host\|^ server-private` | `show_running_config_count_server_host.textfsm` | nothing when 0 | creates rows |
 
 Map: `protocol` (`tacacs+`→`tacacs`, `radius`), `port` (RADIUS `auth-port`; TACACS+ ` port`, else
 49 from step 2). `merge_on: [protocol, address, port]`, `unmatched: ignore` on steps 2 to 4,
 `defaults: { vrf: default }`. `vrf` is not in `merge_on`: a default there would be set before step 4.
 `_server` is the temporary key of R18 and is not stored.
 
-Step 5: a count of 0 is `empty_lines`; any other count makes the template raise an error (R8).
+An `interface` or `!` line ends the current block. A ` ip vrf forwarding` or ` port` line outside a
+group or server block is skipped, so an interface's VRF is never given to a group. `empty_lines`
+covers these lines.
+
+Step 5 counts the legacy host lines and the `server-private` lines of a group, which can carry the
+key. A count of 0 is `empty_lines`; any other count makes the template raise an error (R8).
 
 Known gaps, for the pack README: a server in two groups keeps the first group and that group's VRF;
 two blocks with the same protocol, address and port give one row, with the first block's groups.
@@ -73,7 +78,7 @@ skipped (R11).
 
 | Step | Command | Template |
 | ---- | ------- | -------- |
-| 1 | `show running-config \| include ^ip http\|^no ip http\|^netconf-yang\|^restconf\|^ip ssh\|^line vty\|transport input` | `show_running_config_include_management_apis.textfsm` |
+| 1 | `show running-config \| include ^ip http server\|^ip http secure-server\|^ip http port\|^ip http secure-port\|^no ip http server\|^no ip http secure-server\|^netconf-yang\|^restconf\|^line vty\|transport input` | `show_running_config_include_management_apis.textfsm` |
 
 Rows (R9):
 
@@ -163,8 +168,10 @@ No recipe. `unsupported` with `no_recipe` (spec FR-015).
 
 - The releases and models each family was recorded on (R15 table).
 - Which fixtures are rebuilt from a configuration and which were typed (spec FR-013, SC-006).
+- Rebuilt `aaa_servers` fixtures made without a full configuration have no `interface` or `!` line.
 - Known gaps: no v2c communities, `snmp` `empty` means no v3 user, no `snmp` API row (R7); no
-  `local_users` (FR-015); legacy `tacacs-server host` lines give `parse_failed` (R8); BGP VRF
+  `local_users` (FR-015); legacy `tacacs-server host` and
+  `server-private` lines give `parse_failed` (R8); BGP VRF
   neighbours not recorded (R13); BGP rows recorded on 17.15.4 only (R15); the C9200 and C9300LM
   refuse `show bgp all` (R13); the two `aaa_servers` gaps above.
 - The outputs written, not recorded: the legacy-host counts and the C9200 OSPF configuration (R15).

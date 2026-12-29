@@ -22,6 +22,7 @@ Expected: everything passes, nothing skipped, and in particular:
 | ---- | ------ |
 | `packs` `TestPacks` | every new `testdata/hw` recording parses with its template and matches its `.yml` when there is one; `_empty` ones give no row |
 | `packs` `TestFamiliesFromLab` (now over `testdata/*`) | each `<alias>_<family>.facts.yml` gives its `status` and `rows` at its `version`: rows on 17.6.2 and 17.15.4, `empty` on the devices with nothing, `parse_failed` for the refused BGP commands |
+| `packs` `TestRefusedIsNotEmpty` | a refused output of a pack, on any step, gives `parse_failed` |
 | `packs` `TestNoSecretInRecordedOutput` | no `.raw`, `.txt` or `.facts.yml` holds a community string, a key, a password or a hash (types 1, 5 to 9); in particular none of the fake `config-backup` keys (research R1) |
 | `internal/fact` or `internal/parse` ASN test | `64512.1` gives 4227858433, `65000` stays 65000, `1.65536` is refused (research R12) |
 | `packs` `TestFamiliesFromLab`, legacy AAA fixture | a count other than 0 on the legacy host step gives `parse_failed` (research R8) |
@@ -69,6 +70,10 @@ logging host 172.20.22.253
 ip name-server 172.20.22.254
 ip http server
 ip http secure-server
+ip http client password nm-lab-secret-httpc
+ip vrf nm-test
+interface Loopback99
+ ip vrf forwarding nm-test
 netconf-yang
 restconf
 parser view netmapper-ro
@@ -94,19 +99,25 @@ Logged in as `netmapper`:
 
 ### 2c. Command forms (research R5, R7 to R14)
 
-Each output is saved as `packs/cisco_iosxe/testdata/lab/cat1_<template base>.raw`, with `_empty`
+Each output is saved as `specs/014-iosxe-mgmt-routing/recordings/cat1_<template base>.raw`, with `_empty`
 before `.raw` when it gives no row, once per template that reads it (contract). The count of 1 is
 saved as `cat1legacy_show_running_config_count_server_host_rejected_empty.raw`. Then each is grepped
-for `nm-lab-secret-`. Any hit means the pattern is wrong.
+for `nm-lab-secret-`. Any hit means the pattern is wrong: stop, do not commit the file, and fix the
+filter. The files move to `packs/cisco_iosxe/testdata/lab/` with the story that reads them.
+
+Before applying 2a, record as `admin` each output that holds only lines giving no row, with just
+those lines configured, as `cat1norow_<template base>_empty.raw`.
 
 | Family | Command | Look for |
 | ------ | ------- | -------- |
 | snmp | `show snmp user` | `nm-v3user`, SHA, AES128; no key, no community |
-| aaa_servers | `show running-config \| include ^aaa group server\|^ server name\|^ ip vrf forwarding\|^tacacs server\|^radius server\|^ address ipv\|^ port` | both servers and groups; no `key` line |
-| aaa_servers | `show running-config \| count ^(tacacs\|radius)-server host` | the exact wording of the count line, with 0 |
+| aaa_servers | `show running-config \| include ^aaa group server\|^ server name\|^ ip vrf forwarding\|^tacacs server\|^radius server\|^ address ipv\|^ port\|^interface \|^!` | both servers and groups; no `key` line |
+| aaa_servers | `show running-config \| count ^(tacacs\|radius)-server host\|^ server-private` | the exact wording of the count line, with 0 |
 | aaa_servers | the same after adding `tacacs-server host 172.20.22.249 key nm-lab-secret-legacy`, then removing it | a count of 1 |
 | aaa_methods | `show running-config \| include ^aaa` | the method lists |
-| management_apis | `show running-config \| include ^ip http\|^no ip http\|^netconf-yang\|^restconf\|^ip ssh\|^line vty\|transport input` | `ip http server`, `netconf-yang`, `restconf`, vty lines |
+| management_apis | `show running-config \| include ^ip http server\|^ip http secure-server\|^ip http port\|^ip http secure-port\|^no ip http server\|^no ip http secure-server\|^netconf-yang\|^restconf\|^line vty\|transport input` | `ip http server`, `netconf-yang`, `restconf`, vty lines |
+| aaa_servers | the count after adding a `server-private 172.20.22.248 key nm-lab-secret-private` line to `NM-TAC`, then removing it; saved as `cat1private_show_running_config_count_server_host_rejected_empty.raw` | a count of 1 |
+| management_apis | with `line vty 0 4` at `transport input none` and `line vty 5 15` at `transport input ssh`, set from the console and restored after; saved with alias `cat1vty` | the closed block first |
 | management_apis | the same after `no ip http server` | whether `no ip http server` is printed |
 | management_servers | `show running-config \| include ^ntp server\|^logging host\|^ip name-server\|^logging` | one NTP, one syslog, one DNS line |
 | bgp_peers | `show bgp all summary`, `show bgp all neighbors` | `% BGP not active` on 17.15.1 |

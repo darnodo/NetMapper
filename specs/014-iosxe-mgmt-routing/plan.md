@@ -13,9 +13,9 @@ under `testdata/hw/`. `local_users` stays without a recipe (spec FR-015). Each r
 | Family | Commands | Research |
 | ------ | -------- | -------- |
 | snmp | `show snmp user` (v3 only) | R7 |
-| aaa_servers | filtered `include` of the server blocks, plus a `count` of legacy host lines | R8 |
+| aaa_servers | filtered `include` of the server blocks, plus a `count` of legacy host and `server-private` lines | R8 |
 | aaa_methods | `show running-config \| include ^aaa` | R11 |
-| management_apis | filtered `include` of `ip http`, `netconf-yang`, `restconf`, `ip ssh`, `line vty` | R9 |
+| management_apis | filtered `include` of named `ip http` forms, `netconf-yang`, `restconf`, `line vty` | R9 |
 | management_servers | filtered `include` of `ntp server`, `logging host`, `ip name-server` | R10 |
 | bgp_peers | `show bgp all summary`, `show bgp all neighbors` | R12, R13 |
 | ospf_interfaces | `show ip ospf interface`, filtered `include` of `router ospf` and area types | R14 |
@@ -30,7 +30,7 @@ step 1 checks on the lab before anything else (R16).
 Go changes, all vendor-neutral: an `ASN` field rule for asdot AS numbers (R12), `http` and
 `restconf` in the `management_apis` enum (R9), a temporary join key in the pack format
 (`pack_schema: 4`, R18), and pack test changes (per-file `version:` (R4), `_empty` and `_rejected_`
-recordings, wider secret patterns).
+recordings, wider secret patterns, a vendor-neutral refused-output test replacing the IOS-XE one).
 
 ## Spec amendments from research, approved 2026-11-29 and applied to the spec
 
@@ -156,8 +156,9 @@ Lab recordings stay in `testdata/lab/`. No new directory kind.
 2. Test harness: `TestFamiliesFromLab` over `testdata/*` with `version:` (R4). It must still pass
    on the existing fixtures before any new one is added.
 3. `ASN` rule and its test (R12), the enum values (R9), the temporary join key (R18).
-4. Copy the recordings (R3), skipping R1 and R2. Rebuild the filtered fixtures (R5). Run
-   `TestNoSecretInRecordedOutput`.
+4. Recordings come in story by story, management then routing, so `TestPacks` never holds a
+   routing recording without its template: copy them (R3), skipping R1 and R2, rebuild the
+   filtered fixtures (R5), and run `TestNoSecretInRecordedOutput`.
 5. One family at a time, each with its template, fixtures and `facts.yml`, each seen failing
    first: `aaa_methods`, `management_servers`, `management_apis`, `aaa_servers`, `snmp`,
    `ospf_interfaces`, `ospf_neighbours`, `bgp_peers`. This goes from the simplest to the

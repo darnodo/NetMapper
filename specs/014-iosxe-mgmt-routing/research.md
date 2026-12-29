@@ -96,11 +96,13 @@ that carry no secret. `| section` is never used. Patterns per family are in the
 - one `include` per command. Whether IOS-XE accepts two chained filters is not checked, and the
   plan does not rely on it.
 
-**Fixtures**: when the recipe's filter is the recorded one (`aaa_methods`, `management_apis`,
-`management_servers`), the recording is copied as it is. When it is narrower (`aaa_servers`,
-`ospf_*`), the fixture is the recorded lines that the recipe's pattern matches, in the same order.
+**Fixtures**: when the recipe's filter is the recorded one (`aaa_methods`,
+`management_servers`), the recording is copied as it is. When it differs (`aaa_servers`,
+`management_apis`, `ospf_*`), the fixture is the recorded lines that the recipe's pattern matches, in the same order.
 The recorded `include` and `section` outputs were already rebuilt from a full configuration by the
-owner; this is the same operation with a narrower pattern. The pack README lists every rebuilt
+owner; this is the same operation with another pattern. A line the recorded output never held (such as
+`interface`, `!` or `no ip http`) can be added only from a full configuration, which exists for
+`c9500-02` alone. The pack README lists every rebuilt
 fixture (spec FR-013, SC-006). The Cat9kv lab records each new filter once (to confirm on the
 lab), so each form has been seen on a device (FR-011).
 
@@ -154,6 +156,10 @@ reads as "no AAA server".
    output says why. The output form (`Number of lines which match regexp = N`) is to confirm on
    the lab.
 
+Revised 2026-12-29 after analysis: the step 1 filter also keeps `^interface ` and `^!`, which end
+a block, so an interface's ` ip vrf forwarding` is not given to a server group. The count also
+matches `^ server-private`, whose lines can carry the key. Both are to confirm on the lab.
+
 Revised 2026-12-29: step 1 is split in four steps over the same command, linked by the temporary
 key of R18, because a group names its servers and the address is in another block. `merge_on` is
 `[protocol, address, port]`; `vrf` is joined from the group and defaults afterwards. A server in two
@@ -162,7 +168,9 @@ groups keeps the first, as on Arista. See the [contract](contracts/cisco-iosxe-f
 ## R9. `management_apis`: from the configuration, with two schema values missing
 
 **Finding**: the recorded command `show running-config | include ^ip http|^netconf-yang|^restconf|^ip ssh|^line vty|transport input`
-is the only one recorded on every release. It prints no secret. The `management_apis` schema
+is the only one recorded on every release. It is not used as it is: `^ip http` alone would print
+`ip http client password`, so the recipe names each `ip http` form it reads, and drops `^ip ssh`,
+which gives no row. The `management_apis` schema
 enum is `gnmi, eapi, netconf, ssh, telnet, snmp`. IOS-XE serves HTTP and HTTPS (`ip http server`,
 `ip http secure-server`, on `c9300lm-01` and `dev-01`) and RESTCONF (`restconf`). These are
 exactly the cleartext and API services an audit looks for (Arista issue #25), and they have no
@@ -187,8 +195,9 @@ only Go change of this family. Then:
   `transport: https, enabled: yes`; `no ip http ...` → `enabled: no`;
 - `restconf`: `restconf` → `enabled: yes, transport: https`.
 
-To get the `no ip http` lines, the filter adds `|^no ip http`. That changes the recorded command,
-so these fixtures become rebuilt (R5). Whether IOS-XE prints `no ip http server` when it is
+To get the `no ip http` lines, the filter names `^no ip http server` and
+`^no ip http secure-server`. The command differs from the recorded one, so these fixtures are
+rebuilt (R5). Each form is spelled out because a `?` typed at the CLI opens the help. Whether IOS-XE prints `no ip http server` when it is
 disabled is to confirm on the lab.
 
 Without the amendment, HTTP, HTTPS and RESTCONF are a known gap in the pack README, and the spec

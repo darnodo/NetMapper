@@ -35,6 +35,8 @@ command."
 
 - Q: A server group names its servers, but each address is in a separate block. How is `aaa_servers` linked? → A: With a temporary join key, a vendor-neutral addition to the pack format: it links the rows of two steps and is dropped before the rows are stored (FR-001).
 - Q: The C9200 has no recorded output of the OSPF configuration filter. How is FR-007 tested? → A: A blank output is written in the expected shape and listed in the pack README as written, not recorded (FR-008).
+- Q: May parsing cases use outputs beyond the two written ones? → A: They are recorded on the lab where it can produce them. A case it cannot produce may be written and is listed in the pack README. A copy of a recording under another alias is not a written output (FR-008).
+- Q: How is a `server-private` line in a server group handled? → A: Like a legacy host line: counted, never read, and `aaa_servers` is `parse_failed` (edge cases).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -149,6 +151,8 @@ gap noted in feature 013.
 - **Legacy AAA host lines**: `tacacs-server host ... key` and `radius-server host ... key` carry
   the key on the same line, so they are never read. A device that has them is `aaa_servers`
   `parse_failed`, not `empty`, and its raw output says why.
+- **Private servers in a group**: `server-private` lines can carry the key on the same line, so
+  they are counted and never read. A device that has them is `aaa_servers` `parse_failed`.
 - **SNMPv2c only**: the community string is the secret, so v2c is never listed. A Catalyst with
   communities and no SNMPv3 user is `snmp` `empty`, and `empty` on IOS-XE means "no SNMPv3 user".
 - **A release with no recording**: a release below the lowest recorded one (17.6) is not claimed.
@@ -204,7 +208,9 @@ gap noted in feature 013.
   the unusable recordings of the edge cases, are left out, and the pack README lists them. Two outputs
   no device recorded MAY be written in the shape seen on the lab: the legacy AAA host-line count, and
   the blank OSPF configuration output of the C9200. The pack README lists each as written, not
-  recorded. Tests MUST run without a lab and
+  recorded. A copy of a recorded
+  output under another alias is not a written output. A case the lab cannot produce MAY be written,
+  and the pack README lists it. Tests MUST run without a lab and
   without the original folder. The pack MUST NOT keep a reference to the folder it was copied from.
 - **FR-009**: No secret MUST be stored, returned or committed: no SNMP community string, no AAA or
   NTP key, no password or hash. A row keeps only what Arista keeps (version, access and ACL of a
