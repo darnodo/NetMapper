@@ -79,7 +79,8 @@ families; some are sent once per step that reads them (R18).
 lines without paging (013, R3).
 
 **Constraints**: tests pass with no lab and without the original recordings folder. The lab is
-needed once, for the account (R16) and the new filter forms (R5, R8, R9).
+needed for the account (R16) and the new filter forms (R5, R8, R9), checked on 2026-12-30 (R19), and for
+the final crawl.
 
 **Scale/Scope**: eight recipes, about twenty templates, about 60 recordings from five devices, about
 20 `facts.yml` files.
@@ -133,7 +134,7 @@ packs/cisco_iosxe/
 ├── templates/                # + one per new command
 └── testdata/
     ├── hw/                   # + <alias>_*.raw, <alias>_<family>.facts.yml, <alias>_show_version.txt
-    └── lab/                  # + cat1 recordings of the new filter forms (R5, R8, R9)
+    └── lab/                  # + core3 and campusaccess2 recordings of the new commands (R19)
 packs/packs_test.go           # testdata/*, version per file, _empty and _rejected_, secret patterns
 internal/fact/fact.go         # ASN rule; http and restconf in management_apis
 internal/parse/               # asdot conversion; temporary join key; tests
@@ -150,9 +151,8 @@ Lab recordings stay in `testdata/lab/`. No new directory kind.
 
 ## Implementation order
 
-1. Lab check (quickstart section 2): the privilege 15 account on `cat1` (R16), then one
-   recording of each new filter form. Stop and return to the maintainer if the account does not see
-   the needed lines.
+1. Lab check (quickstart section 2): done on 2026-12-30 on `core3` and `campus-access2` (R19). What is
+   left is to copy the recordings into the repository.
 2. Test harness: `TestFamiliesFromLab` over `testdata/*` with `version:` (R4). It must still pass
    on the existing fixtures before any new one is added.
 3. `ASN` rule and its test (R12), the enum values (R9), the temporary join key (R18).
@@ -163,7 +163,7 @@ Lab recordings stay in `testdata/lab/`. No new directory kind.
    first: `aaa_methods`, `management_servers`, `management_apis`, `aaa_servers`, `snmp`,
    `ospf_interfaces`, `ospf_neighbours`, `bgp_peers`. This goes from the simplest to the
    longest output.
-6. Live crawl of `test/lab-iosxe` (quickstart section 3).
+6. Live crawl of `core3` and `campus-access2` (quickstart section 3).
 7. Documentation (FR-013, FR-014) and pack version bump.
 
 ## Complexity Tracking

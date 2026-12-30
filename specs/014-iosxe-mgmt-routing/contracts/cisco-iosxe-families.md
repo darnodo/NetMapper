@@ -29,7 +29,8 @@ the recipe repeats the command; the template names then differ by suffix.
 | ---- | ------- | -------- |
 | 1 | `show snmp user` | `show_snmp_user.textfsm` |
 
-Map: `version: '=v3'`, `user`, `group`, `auth_protocol`, `priv_protocol`. Values as R7. The engine
+Map: `version: '=v3'`, `user`, `group`, `auth_protocol`, `priv_protocol`. Values as R7, with both
+spellings of the SHA-2 names (`SHA-256` and `SHA256`). The engine
 ID is not kept. Blank output (timestamp lines only) is `empty`.
 
 No v2c row (R7).
@@ -54,7 +55,8 @@ Map: `protocol` (`tacacs+`→`tacacs`, `radius`), `port` (RADIUS `auth-port`; TA
 
 An `interface` or `!` line ends the current block. A ` ip vrf forwarding` or ` port` line outside a
 group or server block is skipped, so an interface's VRF is never given to a group. `empty_lines`
-covers these lines.
+covers these lines, with `^!` and not `^!$`: `! Last configuration change at ...` is one of them (R19).
+A server block with no address gives a row without one, so the family is `parse_failed`.
 
 Step 5 counts the legacy host lines and the `server-private` lines of a group, which can carry the
 key. A count of 0 is `empty_lines`; any other count makes the template raise an error (R8).
@@ -117,9 +119,14 @@ Map (R13): `vrf` (`default`; a VRF neighbour is an error), `peer_address`, `peer
 `type` (`internal link`→`ibgp`, `external link`→`ebgp`), `state` (lowercased `BGP state =`; a
 prefix count in the summary means `established`), `shutdown` (`Administratively shut down`→`yes`,
 default `no`), `dynamic` (default `no`), `local_as` (summary `local AS number`, `ASN` rule),
-`router_id` (summary `BGP router identifier`), `configured_address_families` and
-`negotiated_address_families` (sets, normalised to the schema's words), `peer_router_id`
+`router_id` (summary `BGP router identifier`), `configured_address_families` (step 1 only: the
+`For address family:` sections of the summary that list the peer), `negotiated_address_families` (step 2:
+the `Address family X: advertised and received` lines), both sets normalised to the schema's words
+(`IPv4 Unicast`→`ipv4 unicast`, `L2VPN E-VPN`→`l2vpn evpn`), `peer_router_id`
 (`remote router ID`), `peer_group`, `description`. `merge_on: [vrf, peer_address]`.
+
+Step 2 does not map the configured families: it repeats unicast neighbours under `Label-Unicast`
+sections that are not configured (R13).
 
 `empty_lines: ['^% BGP not active$']` on both steps. `% Invalid input detected` is not covered, so
 it is `parse_failed`.
@@ -172,8 +179,12 @@ No recipe. `unsupported` with `no_recipe` (spec FR-015).
 - Known gaps: no v2c communities, `snmp` `empty` means no v3 user, no `snmp` API row (R7); no
   `local_users` (FR-015); legacy `tacacs-server host` and
   `server-private` lines give `parse_failed` (R8); BGP VRF
-  neighbours not recorded (R13); BGP rows recorded on 17.15.4 only (R15); the C9200 and C9300LM
+  neighbours not recorded (R13); BGP rows recorded on 17.15.1 and 17.15.4 only (R15); the C9200 and C9300LM
   refuse `show bgp all` (R13); the two `aaa_servers` gaps above.
-- The outputs written, not recorded: the legacy-host counts and the C9200 OSPF configuration (R15).
+- The outputs written, not recorded: the legacy-host counts and the C9200 OSPF configuration (R15), and
+  the lab outputs with only lines that give no row (R19).
+- BGP needs the `network-advantage` license: with `network-essentials` the device refuses `show bgp all`
+  and `bgp_peers` is `parse_failed` (R19).
+- 17.15 converts `tacacs-server host` lines to server blocks, so they are read there (R19).
 - The account: plain privilege 15, which the device does not stop from configuring (R16), replacing
   "every command runs at privilege 1".

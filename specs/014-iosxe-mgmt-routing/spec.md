@@ -41,6 +41,7 @@ command."
 ### Session 2026-12-30
 
 - Q: IOS-XE has no equivalent of EOS's `network-operator` role. How is the account made read-only? → A: It is not, on the device: the account is a plain privilege 15 account, with no CLI view and no command authorization. A user with less access sees only part of `show running-config`. NetMapper stays read-only because the pack holds only `show` commands, which the loader checks. The deploy guide says that the device itself does not stop this account from configuring (FR-006).
+- Q: Which lab checks the command forms and the final crawl? → A: Two Cat9kv of the NetLab fabric, `core3` (OSPF and BGP) and `campus-access2` (layer 2), instead of `cat1` of `test/lab-iosxe`. The check was done on 2026-12-30 (research R19). `test/lab-iosxe` stays in the repository and only moves to the privilege 15 account (FR-014).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -147,14 +148,16 @@ gap noted in feature 013.
 - **Command refused**: a command the account is not allowed to run prints
   `% Invalid input detected`. The family is `parse_failed`, and the device's answer is kept as the
   raw output.
-- **BGP refused**: the C9200 (17.9.3) and the C9300LM (17.9.10) refuse `show bgp all ...`. The
+- **BGP refused**: the C9200 (17.9.3), the C9300LM (17.9.10) and any Catalyst with the
+  `network-essentials` license (seen on the lab, 17.15.1) refuse `show bgp all ...`. The
   family is `parse_failed` there, not `empty`, because the device did not answer "none".
 - **BGP not running**: `% BGP not active` (both C9500 on 17.6.2) is `empty`.
 - **AS numbers in asdot**: a device that prints `64512.1` gets the same AS number as one that
   prints `4227858433`.
 - **Legacy AAA host lines**: `tacacs-server host ... key` and `radius-server host ... key` carry
   the key on the same line, so they are never read. A device that has them is `aaa_servers`
-  `parse_failed`, not `empty`, and its raw output says why.
+  `parse_failed`, not `empty`, and its raw output says why. A release that converts the line to a
+  named server block (17.15.1) is read like any other.
 - **Private servers in a group**: `server-private` lines can carry the key on the same line, so
   they are counted and never read. A device that has them is `aaa_servers` `parse_failed`.
 - **SNMPv2c only**: the community string is the secret, so v2c is never listed. A Catalyst with

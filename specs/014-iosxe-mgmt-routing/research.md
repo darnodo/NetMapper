@@ -3,8 +3,8 @@
 Sources: the anonymised recordings of six Catalysts (one folder per device, with a `MANIFEST.json`
 giving each command's status), the existing packs, `internal/fact`, `packs/packs_test.go`, and
 `docs/how-to/write-a-pack.md`. No lab was used for this research. What only a device can show is
-marked "to confirm on the lab". Implementation step 1 settles it on the Cat9kv of `test/lab-iosxe`
-(17.15.1).
+marked "to confirm on the lab". It was settled on 2026-12-30 on two Cat9kv (17.15.1); the results are
+in R19.
 
 Device aliases below are the ones in the recordings: `c9606r-01` (C9606R, 17.15.4), `c9500-01` and
 `c9500-02` (C9500-24Q, 17.6.2), `c9300lm-01` (C9300LM, 17.9.10), `dev-01` (C9200-24P, 17.9.3),
@@ -121,7 +121,7 @@ community exists without showing its string. `show snmp user` prints user, group
 authentication and privacy protocols, and the engine ID. It prints no key.
 
 **Decision**: one step, `show snmp user`, version `=v3`. Values: `SHA`→`sha`, `MD5`→`md5`,
-`SHA-256`→`sha256` (and so on), `AES128`→`aes`, `AES192`, `AES256`, `DES`, `3DES`, `None`→empty.
+`SHA-256` and `SHA256`→`sha256` (and so on; the Cat9kv on 17.15.1 prints `SHA256`), `AES128`→`aes`, `AES192`, `AES256`, `DES`, `3DES`, `None`→empty.
 Recorded with rows on 17.9.3 and 17.9.10, and empty on 17.6.2 and 17.15.4.
 
 **Consequence, to state in the pack README**: on IOS-XE, `snmp` `empty` means "no SNMPv3 user". A
@@ -164,6 +164,11 @@ Revised 2026-12-29: step 1 is split in four steps over the same command, linked 
 key of R18, because a group names its servers and the address is in another block. `merge_on` is
 `[protocol, address, port]`; `vrf` is joined from the group and defaults afterwards. A server in two
 groups keeps the first, as on Arista. See the [contract](contracts/cisco-iosxe-families.md).
+
+Confirmed 2026-12-30 (R19): the `interface` and `!` lines, the count wording and the count of 1 for a
+`server-private` line. 17.15.1 converts a `tacacs-server host` line to a `tacacs server <address>`
+block, so its count stays 0 there and the server is read like any other. The count still protects
+older releases that keep the line.
 
 ## R9. `management_apis`: from the configuration, with two schema values missing
 
@@ -257,14 +262,20 @@ That still holds; this is a parser rule, and the spec should say it explicitly.
 
 1. `show bgp all summary`: per address family, `BGP router identifier <id>, local AS number <as>`,
    then the neighbour table (address, AS, state or prefix count). A prefix count means
-   `established`;
+   `established`. The `For address family:` sections that list a neighbour are its configured
+   families;
 2. `show bgp all neighbors`: per neighbour, address, remote AS, `internal|external link`,
    `BGP state = X`, `Administratively shut down`, `Member of peer-group X`, `Description: X`,
-   `remote router ID`, and the address families under `For address family:` (configured) and
-   `Neighbor capabilities` (negotiated).
+   `remote router ID`, and the address families under `Neighbor capabilities` (negotiated).
 
 Rows merge on `[vrf, peer_address]`. A neighbour appears once per address family; the address
 families are collected as a set.
+
+Revised 2026-12-30 (R19): the configured families come from the summary only. On 17.15.1,
+`show bgp all neighbors` prints every IPv4 and IPv6 unicast neighbour a second time under
+`IPv4 Label-Unicast` and `IPv6 Label-Unicast`, which are not configured. The summary lists the
+configured families and no other. To check on the `c9606r-01` recordings (17.15.4) when their expected
+rows are written.
 
 Statuses:
 
@@ -319,7 +330,7 @@ the device prints there. Outputs excluded by R1 and R2 do not count.
 | aaa_methods | 17.6.2 | 17.6.2, 17.9.3, 17.9.10, 17.15.4 | `>=17.6` |
 | management_apis | 17.6.2 | 17.6.2, 17.9.3, 17.9.10, 17.15.4 | `>=17.6` |
 | management_servers | 17.6.2 | 17.6.2, 17.9.3, 17.9.10, 17.15.4 | `>=17.6` |
-| bgp_peers | 17.6.2 (not active) | 17.15.4 | `>=17.6` |
+| bgp_peers | 17.6.2 (not active) | 17.15.1 (lab), 17.15.4 | `>=17.6` |
 | ospf_interfaces | 17.6.2 | 17.6.2, 17.15.4 | `>=17.6` |
 | ospf_neighbours | 17.6.2 | 17.6.2, 17.15.4 | `>=17.6` |
 
@@ -330,7 +341,7 @@ if the device's recorded AAA output shows no legacy host line. It is listed as w
 release claim rests on it. The 013 recipes keep
 `>=17.9`; moving them is out of scope.
 
-BGP rows are seen on 17.15.4 only. The claim from 17.6 rests on the "not active" output and on
+BGP rows are seen on 17.15 only (17.15.1 on the lab, 17.15.4 on hardware). The claim from 17.6 rests on the "not active" output and on
 IOS-XE's BGP output being stable. The pack README says so.
 
 ## R16. A privilege 15 account on IOS-XE
@@ -350,13 +361,13 @@ own rules: the loader refuses a pack command that does not start with a `read_on
 **Consequence, to state in the pack README and the deploy guide**: unlike on Arista, the device does
 not stop this account from configuring, so its password gives more than read access.
 
-**Alternatives considered**, neither tried on a device:
+**Alternatives considered**:
 
 - a CLI view (`parser view` with `commands exec include all show`), the first decision of this plan.
   Rejected: the view would probably hide the configuration lines the recipes read;
-- privilege 15 with command authorization that refuses `configure`. Rejected: it needs a TACACS+
-  server, which the lab does not have. A site that has one can still do it, with no change to the
-  pack.
+- privilege 15 with command authorization that refuses `configure`. Not required, because it needs a
+  TACACS+ server. A site that has one can do it with no change to the pack: the lab account of R19
+  works this way.
 
 ## R18. A temporary join key in the pack format
 
@@ -381,3 +392,38 @@ vendor-neutral.
 level they only gain access, so nothing is re-recorded. `cat1_show_running_config_refused.txt` stays as
 the record of 013. A new refused fixture is not needed: the C9200 and C9300LM BGP refusals are
 real ones.
+
+## R19. Lab check of 2026-12-30
+
+**Where**: two Cat9kv on 17.15.1 in the fabric of the NetLab VM, not `cat1` of `test/lab-iosxe`, which
+has no routing neighbour on a Catalyst. `core3` (`172.16.0.12`, `network-advantage`) runs OSPF and iBGP
+with two Arista core routers. `campus-access2` (`172.16.0.62`, `network-essentials`) is a layer 2 access
+switch. Both have the management configuration. The outputs were recorded as `netmapper`, then recorded
+a second time on both devices: only timers, counters and the last change date differed.
+
+**Account** (R16): `show privilege` gives 15 with no `enable`, and `show running-config | include ^aaa`
+is the same for `netmapper` and `admin` on both. The account comes from TACACS+, which allows it `show`
+and `terminal` commands only. The local account of R16 has the same level but was not used to log in.
+
+**The 013 commands** (R17) answer at privilege 15 on `core3`.
+
+| Subject | Seen on 17.15.1 | Effect |
+| ------- | --------------- | ------ |
+| BGP license | `network-essentials` refuses `show bgp all ...` with `% Invalid input detected`. `license boot level network-advantage addon dna-advantage`, `write memory` and `reload` make it available | `parse_failed`, as on the C9200 and the C9300LM (R13) |
+| BGP and OSPF off | `% BGP not active`; blank OSPF outputs | `empty` (R13, R14) |
+| BGP address families | neighbours repeated under `Label-Unicast` sections | configured families from the summary (R13) |
+| asdot | `64512.2` in both BGP outputs with `bgp asnotation dot` | R12 |
+| SNMP | `SHA256`, not `SHA-256`; `Privacy Protocol: None` | R7 |
+| `!` lines | about 100 bare `!` lines, and `! Last configuration change at ...` | `empty_lines` needs `^!`, not `^!$` |
+| HTTP | `no ip http server` is printed when it is off | R9 |
+| `tacacs-server host` | converted to a `tacacs server` block | count 0 (R8) |
+| `server-private` | count of 1 | `parse_failed` (R8) |
+| Shared address | a second TACACS+ server given an address already in use is kept with no ` address` line | the row has no address, which the schema requires: `parse_failed` |
+
+**Not produced on the lab**, to write by hand (spec FR-008): the outputs with only lines that give no
+row. OSPF `2way` and `drother` and an established eBGP peer are not on the lab either; no fixture is
+written for them.
+
+**Lab limits**: `core3` crashed on its first boot, reloaded itself and took 46 minutes. A new deploy
+loses the license and the routing configuration. NetMapper does not find `core3` through LLDP, because it
+advertises `10.0.200.133`, outside the management perimeter, so a crawl needs it as a seed.
