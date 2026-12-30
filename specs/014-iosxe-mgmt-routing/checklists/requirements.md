@@ -34,3 +34,4 @@
 - This is a network-tool repo: command and family names are the domain vocabulary, not
   implementation detail.
 - Both markers resolved on 2026-11-28 (privilege 15 read-only; secret-skipping filters).
+- The read-only role was dropped on 2026-12-30: plain privilege 15 account (spec FR-006).

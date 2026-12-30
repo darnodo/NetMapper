@@ -76,15 +76,11 @@ interface Loopback99
  ip vrf forwarding nm-test
 netconf-yang
 restconf
-parser view netmapper-ro
- secret nm-lab-secret-view
- commands exec include all show
-username netmapper view netmapper-ro secret nm-lab-secret-netmapper
+username netmapper privilege 15 secret admin
 ```
 
-`aaa authorization exec default local` makes the session land at the view, not at privilege 1.
-IOS-XE creates a `parser view` only from the root view: run `enable view` first, which needs an
-enable secret on `cat1` (to check when applying).
+`aaa authorization exec default local` makes the session land at privilege 15, not at privilege 1.
+`netmapper` keeps the password `admin`: `netmapper.yaml` has one SSH credential for the three nodes.
 The addresses are unused ones of the lab management subnet; nothing needs to answer.
 
 ### 2b. Account checks (research R16)
@@ -93,9 +89,10 @@ Logged in as `netmapper`:
 
 | Command | Expected | If not |
 | ------- | -------- | ------ |
-| `show privilege` | the view, or level 15 | stop |
-| `configure terminal` | refused | stop |
-| `show running-config \| include ^aaa` | the `aaa` lines of 2a | stop: the view hides configuration |
+| `show privilege` | level 15, with no `enable` | stop |
+| `show running-config \| include ^aaa` | the `aaa` lines of 2a, the same as for `admin` | stop |
+
+`configure terminal` is not refused: IOS-XE has no read-only role at privilege 15 (R16).
 
 ### 2c. Command forms (research R5, R7 to R14)
 
@@ -124,7 +121,7 @@ those lines configured, as `cat1norow_<template base>_empty.raw`.
 | ospf_* | `show ip ospf interface`, `show ip ospf neighbor detail`, `show running-config \| include ^router ospf\|^ area [0-9.]+ (stub\|nssa)` | blank outputs; the wording when OSPF is off |
 
 Also: the 013 commands (`show version`, `show lldp neighbors detail`, `show interfaces`, `show vlan
-brief`, `show interfaces switchport`, `show interfaces trunk`) through the view, to confirm R17.
+brief`, `show interfaces switchport`, `show interfaces trunk`) as `netmapper`, to confirm R17.
 
 If a check fails, the finding goes back into research before tasks.
 

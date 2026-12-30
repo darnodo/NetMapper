@@ -21,7 +21,7 @@ command."
 
 - Q: Which IOS-XE versions does each recipe cover? → A: Each recipe claims `>=17.6`, the lowest release with a recorded output for the family. A family with no recording on a release is not claimed there (see FR-004).
 - Q: How is a device with nothing configured for a family reported? → A: `empty`, never `parse_failed` and never a row of defaults (FR-005).
-- Q: Which privilege does the account have? → A: Privilege 15 with a read-only role, as on Arista (the pack how-to allows one level for a pack, never escalating, and Arista already uses 15 with `network-operator`). This replaces feature 013's privilege 1 for IOS-XE. A command the account is still refused stays `parse_failed`.
+- Q: Which privilege does the account have? → A: Privilege 15 with a read-only role, as on Arista (the pack how-to allows one level for a pack, never escalating, and Arista already uses 15 with `network-operator`). This replaces feature 013's privilege 1 for IOS-XE. A command the account is still refused stays `parse_failed`. The read-only role was dropped on 2026-12-30, see below.
 - Q: Does the C9200 move from "no family claimed" to supported? → A: Yes, for the management families it has recorded output for. The routing recipes run on it like on any Catalyst, with no model rule: OSPF is `empty`, BGP is `parse_failed` because the device refuses the command (FR-007).
 
 - Q: How is `local_users` handled on a Catalyst? → A: It gets no recipe and stays `unsupported` with `no_recipe`. The only IOS-XE source is the `username ... secret` line, which prints the hash on a real device, and the stored raw output is never edited. Arista has `show users accounts`, which prints no hash; IOS-XE has no equivalent. The gap is documented. This feature adds eight families, not nine.
@@ -37,6 +37,10 @@ command."
 - Q: The C9200 has no recorded output of the OSPF configuration filter. How is FR-007 tested? → A: A blank output is written in the expected shape and listed in the pack README as written, not recorded (FR-008).
 - Q: May parsing cases use outputs beyond the two written ones? → A: They are recorded on the lab where it can produce them. A case it cannot produce may be written and is listed in the pack README. A copy of a recording under another alias is not a written output (FR-008).
 - Q: How is a `server-private` line in a server group handled? → A: Like a legacy host line: counted, never read, and `aaa_servers` is `parse_failed` (edge cases).
+
+### Session 2026-12-30
+
+- Q: IOS-XE has no equivalent of EOS's `network-operator` role. How is the account made read-only? → A: It is not, on the device: the account is a plain privilege 15 account, with no CLI view and no command authorization. A user with less access sees only part of `show running-config`. NetMapper stays read-only because the pack holds only `show` commands, which the loader checks. The deploy guide says that the device itself does not stop this account from configuring (FR-006).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -191,12 +195,14 @@ gap noted in feature 013.
 - **FR-005**: A device with nothing configured for a family MUST get `empty`, with no row. An
   output that is blank, or a "not enabled" message, is `empty`. A refused or unrecognised command
   is `parse_failed`.
-- **FR-006**: The collection account on a Catalyst MUST run at privilege 15 with a read-only
-  role, as on Arista: it can run every `show` command the recipes need, including the running
-  configuration, and it cannot enter configuration mode. This replaces the privilege 1 rule of
-  feature 013 for IOS-XE. The pack still uses one privilege level and never escalates (no `enable`,
-  no `configure terminal`). A command the account is refused MUST give `parse_failed`. The families
-  of feature 013 keep working at the new level.
+- **FR-006**: The collection account on a Catalyst MUST run at privilege 15, as on Arista:
+  it can run every `show` command the recipes need, including the whole running configuration.
+  IOS-XE has no read-only role at that level, so the device does not stop the account from entering
+  configuration mode. NetMapper never does: the loader refuses a pack command outside its read-only
+  prefixes (FR-003). The deploy guide MUST state this difference with Arista. This replaces the
+  privilege 1 rule of feature 013 for IOS-XE. The pack still uses one privilege level and never
+  escalates (no `enable`, no `configure terminal`). A command the account is refused MUST give
+  `parse_failed`. The families of feature 013 keep working at the new level.
 - **FR-007**: The C9200 MUST be claimed as supported for the management families it has recorded
   output for. The routing recipes match a C9200 by release like any Catalyst, with no
   model rule. On the recorded C9200, `ospf_interfaces` and `ospf_neighbours` are `empty` and
@@ -227,7 +233,7 @@ gap noted in feature 013.
   gaps. The README and the how-to guides MUST be updated in the same change.
 - **FR-014**: In the same change as the recipes, the pack README MUST drop the "no recipe yet" gap
   and the "every command runs at privilege 1" statement, and `docs/how-to/deploy.md` MUST replace
-  its IOS-XE "privilege 1 is enough" paragraph with the privilege 15 read-only account (FR-006),
+  its IOS-XE "privilege 1 is enough" paragraph with the privilege 15 account (FR-006),
   next to the Arista one. The lab configuration and the recording instructions in
   `test/lab-iosxe/` MUST move to the same account.
 - **FR-015**: `local_users` MUST get no recipe on IOS-XE and stays `unsupported` with `no_recipe`.

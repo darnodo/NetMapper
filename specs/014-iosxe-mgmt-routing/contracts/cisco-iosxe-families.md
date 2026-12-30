@@ -175,5 +175,5 @@ No recipe. `unsupported` with `no_recipe` (spec FR-015).
   neighbours not recorded (R13); BGP rows recorded on 17.15.4 only (R15); the C9200 and C9300LM
   refuse `show bgp all` (R13); the two `aaa_servers` gaps above.
 - The outputs written, not recorded: the legacy-host counts and the C9200 OSPF configuration (R15).
-- The account: privilege 15 in a read-only CLI view (R16), replacing "every command runs at
-  privilege 1".
+- The account: plain privilege 15, which the device does not stop from configuring (R16), replacing
+  "every command runs at privilege 1".

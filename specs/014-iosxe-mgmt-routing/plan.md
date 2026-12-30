@@ -24,8 +24,8 @@ under `testdata/hw/`. `local_users` stays without a recipe (spec FR-015). Each r
 IOS-XE has no sanitized configuration. Every configuration step uses one `| include` with
 patterns that match no secret-bearing line; `| section` is never used (R5).
 
-The account moves to privilege 15 in a read-only CLI view (spec FR-006), which implementation
-step 1 checks on the lab before anything else (R16).
+The account moves to a plain privilege 15 account (spec FR-006, R16). Implementation step 1 records
+every new command form with it on the lab before anything else.
 
 Go changes, all vendor-neutral: an `ASN` field rule for asdot AS numbers (R12), `http` and
 `restconf` in the `management_apis` enum (R9), a temporary join key in the pack format
@@ -79,7 +79,7 @@ families; some are sent once per step that reads them (R18).
 lines without paging (013, R3).
 
 **Constraints**: tests pass with no lab and without the original recordings folder. The lab is
-needed once, for R16 and for the new filter forms (R5, R8, R9).
+needed once, for the account (R16) and the new filter forms (R5, R8, R9).
 
 **Scale/Scope**: eight recipes, about twenty templates, about 60 recordings from five devices, about
 20 `facts.yml` files.
@@ -93,7 +93,7 @@ needed once, for R16 and for the new filter forms (R5, R8, R9).
 | I. Evidence travels with the answer | no | Rows go through the existing observation and facts endpoints. |
 | II. Observations immutable, rest rebuildable | yes | The raw output is stored as printed and never edited, which is why secrets are kept off the device's output (R5) rather than removed later. Every recipe is checked by replay over stored recordings. |
 | III. Credentials stay in the collector | yes | No command prints a community string, a key or a hash (R5, R7, R8). `local_users` has no recipe for that reason (FR-015). No new credential kind. |
-| IV. Read only, outward | yes | Every command starts with the `show` prefix. The account cannot enter configuration mode (R16), and the work stops if the lab shows otherwise. |
+| IV. Read only, outward | yes | Every command starts with the `show` prefix. The loader refuses any other command, and the platform definition never sends `enable` or `configure terminal`. The account itself could configure, since IOS-XE has no read-only role at privilege 15 (R16); the deploy guide says so. |
 | V. Vendor specifics are data | yes | Commands, templates, values and filters are in `packs/cisco_iosxe`. The Go changes are vendor-neutral: asdot is RFC 5396 (R12), the join key is a pack-format feature any platform can use (R18), and the test changes name no device (R4). |
 
 Workflow rules:
@@ -139,9 +139,9 @@ internal/fact/fact.go         # ASN rule; http and restconf in management_apis
 internal/parse/               # asdot conversion; temporary join key; tests
 internal/pack/registry.go     # pack_schema 4: temporary join key
 README.md                     # IOS-XE families and models
-docs/how-to/deploy.md         # IOS-XE account: privilege 15, read-only view
+docs/how-to/deploy.md         # IOS-XE account: privilege 15
 docs/how-to/write-a-pack.md   # no sanitized config: filter by line; version: in facts.yml
-test/lab-iosxe/cat1.cfg       # read-only view account
+test/lab-iosxe/cat1.cfg       # privilege 15 account
 test/lab-iosxe/README.md      # record as the new account
 ```
 
@@ -150,9 +150,9 @@ Lab recordings stay in `testdata/lab/`. No new directory kind.
 
 ## Implementation order
 
-1. Lab check (quickstart section 2): the read-only privilege 15 view on `cat1`, then one
-   recording of each new filter form. Stop and return to the maintainer if the view hides the
-   needed lines (R16).
+1. Lab check (quickstart section 2): the privilege 15 account on `cat1` (R16), then one
+   recording of each new filter form. Stop and return to the maintainer if the account does not see
+   the needed lines.
 2. Test harness: `TestFamiliesFromLab` over `testdata/*` with `version:` (R4). It must still pass
    on the existing fixtures before any new one is added.
 3. `ASN` rule and its test (R12), the enum values (R9), the temporary join key (R18).

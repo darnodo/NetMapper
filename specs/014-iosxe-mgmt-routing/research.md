@@ -333,24 +333,30 @@ release claim rests on it. The 013 recipes keep
 BGP rows are seen on 17.15.4 only. The claim from 17.6 rests on the "not active" output and on
 IOS-XE's BGP output being stable. The pack README says so.
 
-## R16. A read-only privilege 15 account on IOS-XE
+## R16. A privilege 15 account on IOS-XE
 
-**Finding**: spec FR-006 asks for privilege 15 with no access to configuration mode. IOS-XE
-privilege 15 can always run `configure terminal`. Two ways to remove it are known; neither is
-checked yet:
+**Finding**: the configuration steps need the whole running configuration. On IOS-XE,
+`show running-config` prints only what the user may modify (Cisco document 212149), so an account
+below privilege 15, or in a CLI view with `show` commands only, gets part of it or nothing. At
+privilege 15 it is complete, but the account can also run `configure terminal`: IOS-XE has no
+equivalent of EOS's `network-operator` role.
 
-- a CLI view: `parser view netmapper-ro` with `commands exec include all show`, and the account
-  attached with `username netmapper view netmapper-ro`. To confirm on the lab: whether
-  `show running-config` inside a view prints the lines the recipes need, since IOS-XE filters
-  `show running-config` by what the user may configure;
-- privilege 15 with `aaa authorization config-commands` and command authorization that refuses
-  `configure`. This needs a TACACS+ server.
+**Decision** (maintainer, 2026-12-30): a plain privilege 15 account,
+`username netmapper privilege 15 secret ...`, with `aaa authorization exec default local` when
+`aaa new-model` is on, so that the session starts at that level. NetMapper stays read-only by its
+own rules: the loader refuses a pack command that does not start with a `read_only` prefix, and
+`scrapli.yaml` never sends `enable` or `configure terminal`.
 
-**Decision**: implementation step 1 tries the CLI view on `cat1` and records every new command
-through it. If the view prints the needed lines, it is the account in the deploy guide and in
-`test/lab-iosxe/cat1.cfg`. If it does not, the work stops and the choice goes back to the
-maintainer. The plan does not pick the AAA option silently, because it needs a server the lab
-does not have.
+**Consequence, to state in the pack README and the deploy guide**: unlike on Arista, the device does
+not stop this account from configuring, so its password gives more than read access.
+
+**Alternatives considered**, neither tried on a device:
+
+- a CLI view (`parser view` with `commands exec include all show`), the first decision of this plan.
+  Rejected: the view would probably hide the configuration lines the recipes read;
+- privilege 15 with command authorization that refuses `configure`. Rejected: it needs a TACACS+
+  server, which the lab does not have. A site that has one can still do it, with no change to the
+  pack.
 
 ## R18. A temporary join key in the pack format
 
