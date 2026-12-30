@@ -42,6 +42,7 @@ command."
 
 - Q: IOS-XE has no equivalent of EOS's `network-operator` role. How is the account made read-only? → A: It is not, on the device: the account is a plain privilege 15 account, with no CLI view and no command authorization. A user with less access sees only part of `show running-config`. NetMapper stays read-only because the pack holds only `show` commands, which the loader checks. The deploy guide says that the device itself does not stop this account from configuring (FR-006).
 - Q: Which lab checks the command forms and the final crawl? → A: Two Cat9kv of the NetLab fabric, `core3` (OSPF and BGP) and `campus-access2` (layer 2), instead of `cat1` of `test/lab-iosxe`. The check was done on 2026-12-30 (research R19). `test/lab-iosxe` stays in the repository and only moves to the privilege 15 account (FR-014).
+- Q: The recordings of the six Catalysts are lost. What replaces them? → A: New recordings of physical Catalysts, anonymised before they are copied (research R20). They are made with the exact commands of the contract, so none has to be rebuilt. The claim stays `>=17.6`, which needs a recording on 17.6. The devices and releases may differ from the first set; the pack README lists the ones it has.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -260,8 +261,9 @@ gap noted in feature 013.
 ### Measurable Outcomes
 
 - **SC-001**: On a Catalyst, none of the eight families is `unsupported` with `no_recipe`, and `local_users` stays so (FR-015). Each is
-  `collected` or `empty` on every recorded release, or `parse_failed` where the account is refused
-  the command.
+  `collected` or `empty` on every recorded release, or `parse_failed` in the cases this spec names:
+  a refused command, whether by the account, the license or the platform, and legacy AAA host or
+  `server-private` lines.
 - **SC-002**: Every recorded output replays to its expected rows with no difference, on a machine
   with no lab and without the original folder.
 - **SC-003**: Zero secrets (community strings, keys, hashes) are found by the scan in the stored
@@ -277,8 +279,8 @@ gap noted in feature 013.
 
 - The eight families and their row shapes are those of features 007, 008, 010 and 011, already used
   by the Arista pack. No field is added to a family.
-- The recorded releases are 17.6.2, 17.9.3, 17.9.4 (configuration only), 17.9.10 and 17.15.4. A
-  release between them is covered by the claim from the lowest recording, the same way feature 013
+- The recorded releases are 17.6.2, 17.9.3, 17.9.4 (configuration only), 17.9.10 and 17.15.4 on
+  hardware, and 17.15.1 on the lab. A release between them is covered by the claim from the lowest recording, the same way feature 013
   claimed `>=17.9` from 17.9.10 and 17.15.1.
 - The configuration-only backup (17.9.4) has no device behind it. It is test data for the recipes
   that read the running configuration, and no release is claimed from it alone.

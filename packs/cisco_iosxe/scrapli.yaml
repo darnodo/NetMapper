@@ -1,7 +1,7 @@
 # scrapligo platform definition for IOS-XE, reduced for a read-only collector, as for EOS:
 # - one privilege level matching both the '>' and '#' prompts, so the driver never sends `enable`,
-#   `disable` or `configure terminal`. The netmapper account is privilege 1 (prompt `cat1>`); an
-#   account deployed at 15 lands on '#' and must not hang the session;
+#   `disable` or `configure terminal`. The netmapper account is privilege 15 (prompt `cat1#`); an
+#   account still at privilege 1 lands on '>' and must not hang the session;
 # - no on-open or on-close commands, so nothing reaches the device unless a recipe sends it and the
 #   audit log records it;
 # - no space in the prompt pattern (an IOS-XE hostname has none), so an indented output line that

@@ -6,6 +6,9 @@ giving each command's status), the existing packs, `internal/fact`, `packs/packs
 marked "to confirm on the lab". It was settled on 2026-12-30 on two Cat9kv (17.15.1); the results are
 in R19.
 
+**These recordings are lost and are being made again (R20).** What they showed is kept below; the device names
+and the per-device cases of R1, R2 and R15 are those of the first set.
+
 Device aliases below are the ones in the recordings: `c9606r-01` (C9606R, 17.15.4), `c9500-01` and
 `c9500-02` (C9500-24Q, 17.6.2), `c9300lm-01` (C9300LM, 17.9.10), `dev-01` (C9200-24P, 17.9.3),
 `config-backup` (configuration only, 17.9.4).
@@ -32,9 +35,10 @@ only for `c9500-02`.
 
 **Decision**: none of the `c9500-01` running-configuration outputs is copied. Copying them as
 `_empty` fixtures would teach the tests that a router running OSPF has no OSPF configuration. Its
-typed outputs (`show ip ospf interface`, `show ip ospf neighbor detail`, `show ntp associations`,
-`show hosts`, `show bgp all ...`) are kept as template-level fixtures (`.raw` and `.yml`). It is
-not a family-level fixture for a recipe with a configuration step.
+typed OSPF outputs (`show ip ospf interface`, `show ip ospf neighbor detail`) are kept as
+template-level fixtures (`.raw` and `.yml`), because the OSPF recipes have a configuration step. Its
+`show bgp all ...` outputs are family-level fixtures, since `bgp_peers` has none. `show ntp
+associations` and `show hosts` are not copied: no recipe runs them (R3).
 
 ## R3. Which outputs are copied
 
@@ -103,8 +107,8 @@ The recorded `include` and `section` outputs were already rebuilt from a full co
 owner; this is the same operation with another pattern. A line the recorded output never held (such as
 `interface`, `!` or `no ip http`) can be added only from a full configuration, which exists for
 `c9500-02` alone. The pack README lists every rebuilt
-fixture (spec FR-013, SC-006). The Cat9kv lab records each new filter once (to confirm on the
-lab), so each form has been seen on a device (FR-011).
+fixture (spec FR-013, SC-006). The Cat9kv lab recorded each new filter on 2026-12-30 (R19), so each
+form has been seen on a device (FR-011).
 
 ## R6. `local_users`: no recipe
 
@@ -202,8 +206,8 @@ only Go change of this family. Then:
 
 To get the `no ip http` lines, the filter names `^no ip http server` and
 `^no ip http secure-server`. The command differs from the recorded one, so these fixtures are
-rebuilt (R5). Each form is spelled out because a `?` typed at the CLI opens the help. Whether IOS-XE prints `no ip http server` when it is
-disabled is to confirm on the lab.
+rebuilt (R5). Each form is spelled out because a `?` typed at the CLI opens the help. IOS-XE prints `no ip http server` when it is
+disabled (confirmed on the lab, R19).
 
 Without the amendment, HTTP, HTTPS and RESTCONF are a known gap in the pack README, and the spec
 acceptance scenario US1-4 drops them.
@@ -219,8 +223,8 @@ and `ip name-server [vrf X] <addr>...`, and skips every other `logging` line. `v
 `default`. The port is left absent unless printed, as on Arista.
 
 `show ntp associations` does not print the VRF, and `show hosts` prints the resolver, not where
-it is configured. Neither is used. DNS servers are not configured on any recorded device, so the
-`dns` rows are shown only by a mock output (FR-011, to confirm on the lab).
+it is configured. Neither is used. DNS servers are not configured on any recorded hardware; the `dns`
+rows come from the lab recordings, which have two servers on one line in a VRF.
 
 No secret: `ntp server X key N` prints a key number, not the key; `ntp authentication-key` does
 not match `^ntp server`.
@@ -261,8 +265,8 @@ That still holds; this is a parser rule, and the spec should say it explicitly.
 **Decision**: two steps, no configuration step, because the BGP block holds `password 7` lines:
 
 1. `show bgp all summary`: per address family, `BGP router identifier <id>, local AS number <as>`,
-   then the neighbour table (address, AS, state or prefix count). A prefix count means
-   `established`. The `For address family:` sections that list a neighbour are its configured
+   then the neighbour table (address, AS, state or prefix count). The state is not read here: the
+   column holds a prefix count or `Idle (Admin)`, and step 2 gives it. The `For address family:` sections that list a neighbour are its configured
    families;
 2. `show bgp all neighbors`: per neighbour, address, remote AS, `internal|external link`,
    `BGP state = X`, `Administratively shut down`, `Member of peer-group X`, `Description: X`,
@@ -274,7 +278,8 @@ families are collected as a set.
 Revised 2026-12-30 (R19): the configured families come from the summary only. On 17.15.1,
 `show bgp all neighbors` prints every IPv4 and IPv6 unicast neighbour a second time under
 `IPv4 Label-Unicast` and `IPv6 Label-Unicast`, which are not configured. The summary lists the
-configured families and no other. To check on the `c9606r-01` recordings (17.15.4) when their expected
+configured families and no other, so the recipe declares no `covers`; the loader would refuse it, since
+it accepts only literal values. To check on the `c9606r-01` recordings (17.15.4) when their expected
 rows are written.
 
 Statuses:
@@ -306,7 +311,11 @@ templates already skip them.
   the area type; an area with no such line is `normal`. VRF is joined on `instance` and area type
   on `instance` and `area`, in two steps, since a step has one join key;
   `auth_type` is `unknown` (the schema's `Missing` value) when nothing is printed: IOS-XE prints
-  nothing for "no authentication", and the pack does not turn "not printed" into "none";
+  nothing for "no authentication", and the pack does not turn "not printed" into "none".
+  `Cryptographic authentication enabled` is `message_digest`: the line names no algorithm, and the
+  configuration line that does also holds the key (R5);
+- the `state` of a loopback comes from `Loopback interface is treated as a stub Host`, because IOS-XE
+  prints no `State` line for it (R19);
 - `ospf_neighbours`: `show ip ospf neighbor detail` (neighbour router ID, address, interface,
   area, state) merged on `interface` with `show ip ospf interface` (instance, router ID), plus the
   same configuration step for the VRF;
@@ -343,6 +352,8 @@ release claim rests on it. The 013 recipes keep
 
 BGP rows are seen on 17.15 only (17.15.1 on the lab, 17.15.4 on hardware). The claim from 17.6 rests on the "not active" output and on
 IOS-XE's BGP output being stable. The pack README says so.
+
+The releases of this table are those of the first set. It is filled again from the new recordings (R20).
 
 ## R16. A privilege 15 account on IOS-XE
 
@@ -412,6 +423,10 @@ and `terminal` commands only. The local account of R16 has the same level but wa
 | BGP license | `network-essentials` refuses `show bgp all ...` with `% Invalid input detected`. `license boot level network-advantage addon dna-advantage`, `write memory` and `reload` make it available | `parse_failed`, as on the C9200 and the C9300LM (R13) |
 | BGP and OSPF off | `% BGP not active`; blank OSPF outputs | `empty` (R13, R14) |
 | BGP address families | neighbours repeated under `Label-Unicast` sections | configured families from the summary (R13) |
+| BGP state | the summary prints `Idle (Admin)` for a peer that is shut down | state from the neighbour view only (R13) |
+| OSPF loopback | no `State` line, on 4 of the 7 interfaces | state from the `stub Host` line (R14) |
+| OSPF authentication | `Cryptographic authentication enabled`, no algorithm | `message_digest` (R14) |
+| NTP | `prefer` after the address | accepted, not kept (R10) |
 | asdot | `64512.2` in both BGP outputs with `bgp asnotation dot` | R12 |
 | SNMP | `SHA256`, not `SHA-256`; `Privacy Protocol: None` | R7 |
 | `!` lines | about 100 bare `!` lines, and `! Last configuration change at ...` | `empty_lines` needs `^!`, not `^!$` |
@@ -427,3 +442,24 @@ written for them.
 **Lab limits**: `core3` crashed on its first boot, reloaded itself and took 46 minutes. A new deploy
 loses the license and the routing configuration. NetMapper does not find `core3` through LLDP, because it
 advertises `10.0.200.133`, outside the management perimeter, so a crawl needs it as a seed.
+
+## R20. The hardware recordings are made again
+
+**Finding** (2026-12-30): the recordings of the six Catalysts are lost.
+
+**Decision** (maintainer): record physical Catalysts again and keep the claim `>=17.6`.
+
+- They are made with the exact commands of the [contract](contracts/cisco-iosxe-families.md), in one session per
+  device, at privilege 15. So nothing is rebuilt from a full configuration, and the legacy-host count and
+  the OSPF configuration are recorded, not written (this replaces the fixture part of R5 and R15).
+- They are anonymised by a script before they are copied: same lines, same layout, and one replacement per
+  original value across all files, so that joins still work. A secret is `<redacted>`, never a fake key (R1).
+- A `MANIFEST.json` gives the status of each output: `output`, `blank`, `refused`, `not_visible` or
+  `withheld`. `not_visible` means that the account could not read the configuration; it is not `blank`, and
+  the output is not copied (R2).
+- At least one device on 17.6 must have every output. Without it, the claim starts at the lowest release
+  that has them all: the constitution does not allow a release with no output stored in the pack.
+- User story 4 needs a C9200 in the new set. Without one, it is withdrawn.
+
+**Until they arrive**, the recipes are built on the lab recordings (R19). The feature is not finished before
+the hardware fixtures are in the pack.

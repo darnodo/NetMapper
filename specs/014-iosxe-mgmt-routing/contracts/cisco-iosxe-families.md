@@ -13,7 +13,7 @@ Rules of the parser that every recipe follows:
 
 - **No row is not `empty`.** A step whose output is not blank and gives no row is `parse_failed`.
   Each step's `empty_lines` therefore match every line its command can return that gives that step
-  no row (for example `^aaa new-model$`, `^logging buffered`, `^line vty`, timestamp lines), so such
+  no row (for example `^aaa new-model$`, `^logging trap`, `^line vty`, timestamp lines), so such
   an output is skipped. An unknown wording matches none of them and still fails.
 - **The first value wins.** Merge and join never overwrite a value already set. A step whose value
   must win runs first; a step giving a fallback value runs after.
@@ -95,7 +95,10 @@ Rows (R9):
 `merge_on: [api, transport]`. `yes` must win over `no` across vty blocks, and the parser keeps the
 first value: the steps giving `yes` rows for `ssh` and `telnet` run before the steps giving `no`
 rows. Only a `transport input` under `line vty` is read; one under `line con` or `line aux` gives no
-row. A fixture has a closed vty block before an open one. An API with no line has no row. `vrfs` is left absent: the configuration does not bind these services to a VRF in any
+row. Only the bare `netconf-yang` line is read; its sub-commands (`netconf-yang ...`) are skipped, and
+no recording has one. The port lines are read by a step of their own, after the server lines, with
+`join_on: [api, transport]` and `unmatched: ignore`, so a port with no server line gives no row.
+A fixture has a closed vty block before an open one. An API with no line has no row. `vrfs` is left absent: the configuration does not bind these services to a VRF in any
 recording.
 
 ## management_servers
@@ -106,7 +109,8 @@ recording.
 
 Map: `service` (`ntp`, `syslog`, `dns`), `address`, `port` (`logging host ... transport udp port N`
 only), `vrf` (`vrf X` when printed, default `default`). `ip name-server` lists several addresses
-on one line: one row each (`split`). Other `logging` lines are skipped (R10).
+on one line: one row each (`split`). Options after an NTP address (`prefer`, `key N`) are accepted and
+not kept. Other `logging` lines are skipped (R10).
 
 ## bgp_peers
 
@@ -116,8 +120,7 @@ on one line: one row each (`split`). Other `logging` lines are skipped (R10).
 | 2 | `show bgp all neighbors` | `show_bgp_all_neighbors.textfsm` |
 
 Map (R13): `vrf` (`default`; a VRF neighbour is an error), `peer_address`, `peer_as` (`ASN` rule),
-`type` (`internal link`→`ibgp`, `external link`→`ebgp`), `state` (lowercased `BGP state =`; a
-prefix count in the summary means `established`), `shutdown` (`Administratively shut down`→`yes`,
+`type` (`internal link`→`ibgp`, `external link`→`ebgp`), `state` (step 2 only: lowercased `BGP state =`), `shutdown` (`Administratively shut down`→`yes`,
 default `no`), `dynamic` (default `no`), `local_as` (summary `local AS number`, `ASN` rule),
 `router_id` (summary `BGP router identifier`), `configured_address_families` (step 1 only: the
 `For address family:` sections of the summary that list the peer), `negotiated_address_families` (step 2:
@@ -127,6 +130,13 @@ the `Address family X: advertised and received` lines), both sets normalised to 
 
 Step 2 does not map the configured families: it repeats unicast neighbours under `Label-Unicast`
 sections that are not configured (R13).
+
+Step 1 does not map `state`: it runs first, so its value would win, and the summary prints a prefix
+count or `Idle (Admin)`, which are not schema values.
+
+The recipe declares no `covers`: the loader accepts it only for literal values, and the family names
+are read from the output here. The summary lists every configured family, so an empty list means none
+at all. The fact-families contract says so for `cisco_iosxe`.
 
 `empty_lines: ['^% BGP not active$']` on both steps. `% Invalid input detected` is not covered, so
 it is `parse_failed`.
@@ -149,7 +159,14 @@ Map (R14): `instance` (`Process ID`), `router_id`, `interface`, `area`, `network
 (`BROADCAST`→`broadcast`, `POINT_TO_POINT`→`point_to_point`, `LOOPBACK`→`loopback`, ...),
 `cost`, `passive` (`No Hellos (Passive interface)`→`yes`, default `no`), `state` (`DR`→`dr`,
 `BDR`→`bdr`, `DROTHER`→`drother`, `POINT_TO_POINT`, `LOOPBACK`, `WAITING`, `DOWN`), `dr_router_id`,
-`bdr_router_id`, `auth_type` (only when printed).
+`bdr_router_id`, `auth_type`.
+
+- A loopback has no `State` line (R19). Its `state` is `loopback`, read from
+  `Loopback interface is treated as a stub Host`. `state` stays required: an interface with neither line
+  makes the family `parse_failed`.
+- `auth_type`: `Cryptographic authentication enabled` gives `message_digest`, since the line names no
+  algorithm. Any other `... authentication enabled` line gives `other` until it is recorded. No line
+  gives `unknown` (R14). The key ID line is skipped.
 
 ## ospf_neighbours
 
@@ -174,15 +191,13 @@ No recipe. `unsupported` with `no_recipe` (spec FR-015).
 ## Pack README additions
 
 - The releases and models each family was recorded on (R15 table).
-- Which fixtures are rebuilt from a configuration and which were typed (spec FR-013, SC-006).
-- Rebuilt `aaa_servers` fixtures made without a full configuration have no `interface` or `!` line.
+- Which fixtures are recorded and which are written by hand (spec FR-013, SC-006).
 - Known gaps: no v2c communities, `snmp` `empty` means no v3 user, no `snmp` API row (R7); no
   `local_users` (FR-015); legacy `tacacs-server host` and
   `server-private` lines give `parse_failed` (R8); BGP VRF
-  neighbours not recorded (R13); BGP rows recorded on 17.15.1 and 17.15.4 only (R15); the C9200 and C9300LM
+  neighbours not recorded (R13); the releases BGP rows were recorded on (R15); the C9200 and C9300LM
   refuse `show bgp all` (R13); the two `aaa_servers` gaps above.
-- The outputs written, not recorded: the legacy-host counts and the C9200 OSPF configuration (R15), and
-  the lab outputs with only lines that give no row (R19).
+- The outputs written, not recorded: the lab outputs with only lines that give no row (R19).
 - BGP needs the `network-advantage` license: with `network-essentials` the device refuses `show bgp all`
   and `bgp_peers` is `parse_failed` (R19).
 - 17.15 converts `tacacs-server host` lines to server blocks, so they are read there (R19).
